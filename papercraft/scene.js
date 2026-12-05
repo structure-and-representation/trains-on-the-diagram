@@ -2,13 +2,13 @@
 //
 // PAPER SPEC
 // BRIEF    都営交通の時刻表（GTFS）。平面版と同じデータ・同じ読み方を、机の上の紙の模型として見せる。
-// SUBJECT  蛇腹に折った時刻表の紙が手前へ流れる。赤い糸が「いま」で、糸と交わるスジの位置に紙の列車が立つ。
+// SUBJECT  蛇腹に折った時刻表の紙が、手前（これから）から奥（走り終えた時間）へ流れる。赤い糸が「いま」で、糸と交わるスジの位置に紙の列車が立つ。
 //          始発の列車は紙から起き上がり、終点に着いた列車は紙にたたまれる。
 // STOCK    時刻表: 生成りの上質紙 / 列車と駅名標: 厚紙
 // PALETTE  紙 #e8e6dd, 地 #dfddd3（レンズの色調整で暖かく寄るぶん、やや青く灰色に書いている）, 墨 #3a2c22, 罫 墨の14〜50%, スジ 路線色を墨へ15%寄せた色,
 //          車体 #f4eddc, 窓 #39414f, 屋根 #8a8474, 駅名標の柱 #6b5a48, 糸 #c2432c, 影 琥珀 #a0602c
 // LIGHT    昼。キーは左奥から（ハーネスの既定）
-// LENS     fov 26, 俯角 50, ピントの帯は糸の前後。奥（未来）と手前（過去）はぼける
+// LENS     fov 26, 俯角 50, 糸は画面の中央よりやや上。ピントの帯は糸の前後で、奥（過去）ほどぼける
 // GROUND   時刻表の紙そのもの。10分ごとの罫、20分ごとの折り目
 // MOTION   列車と駅名標は折り目を軸に起き上がる。紙は等速で流れる
 // SOUND    路線を切り替えて駅名標が立つときだけ、紙の音
@@ -25,7 +25,7 @@ const S = { route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
-const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 6;   // 時刻表の紙は20分ごとの蛇腹
+const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 8;   // 時刻表の紙は20分ごとの蛇腹
 const INK = '#3a2c22', SHEET = '#e8e6dd', NOW_Z = 0, TRACK = 0.62;
 const aspect = innerWidth / innerHeight, FOV = 26;
 const DIST = Math.min(180, Math.max(84, (SPAN + 22) / (2 * Math.tan(FOV * Math.PI / 360) * Math.max(1, aspect))));   // 路線の全長が画面に入る距離（レンズは短辺基準）
@@ -33,7 +33,7 @@ const K = DIST / 66;
 
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
-  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, -5 * K] }, focus: [0, 0.6, 1.5],
+  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, -0.8],
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
   lens: { focusBand: 0.5, ramp: 0.5, maxBlur: 7, haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.18, greenDesat: 0.1, vignette: 0.02 },
 });
@@ -64,7 +64,7 @@ const tripsNow = () => { const rt = RT[S.route], k = dayKey(); return rt.trips[k
 let dayStart = 0, dayEnd = 86400;
 
 // ---- 時刻表の紙: 20分ごとの紙を必要な分だけ刷り、時間に合わせて手前へ送る ---------------------------------
-const zOf = (t) => NOW_Z - (t - S.t) / 60;
+const zOf = (t) => NOW_Z + (t - S.t) / 60;   // これからの時刻ほど手前
 const strip = new THREE.Group(); strip.position.y = 0.03; H.scene.add(strip);
 const tiles = Array.from({ length: POOL }, () => {
   const c = document.createElement('canvas'); c.width = TILE_W * TILE_PPU; c.height = TILE_MIN * TILE_PPU;
@@ -77,7 +77,7 @@ const tiles = Array.from({ length: POOL }, () => {
 });
 function printTile(tile, idx) {
   const rt = RT[S.route], { g, c } = tile, p = TILE_PPU, W = c.width, Hh = c.height, t0 = idx * TILE_MIN * 60, t1 = t0 + TILE_MIN * 60;
-  const X = (x) => (x + TILE_W / 2) * p, Y = (t) => (t1 - t) / 60 * p;       // 紙の奥（上）ほど後の時刻
+  const X = (x) => (x + TILE_W / 2) * p, Y = (t) => (t - t0) / 60 * p;       // 紙の奥（上）ほど前の時刻
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = SHEET; g.fillRect(0, 0, W, Hh);
   g.strokeStyle = 'rgba(58,44,34,0.15)'; g.lineWidth = 0.05 * p; g.beginPath();           // 駅の縦罫
   for (const s of rt.r.stops) { g.moveTo(X(rt.x(s[1])), 0); g.lineTo(X(rt.x(s[1])), Hh); } g.stroke();
@@ -108,7 +108,7 @@ function printTile(tile, idx) {
   tile.tex.needsUpdate = true;
 }
 function updateTiles() {
-  const lo = Math.floor((S.t - 30 * 60 * K) / (TILE_MIN * 60)), hi = Math.floor((S.t + 50 * 60 * K) / (TILE_MIN * 60)), want = new Map();
+  const lo = Math.floor((S.t - 42 * 60 * K) / (TILE_MIN * 60)), hi = Math.floor((S.t + 30 * 60 * K) / (TILE_MIN * 60)), want = new Map();
   for (let i = lo; i <= hi && want.size < POOL; i++) want.set(`${S.route}|${dayKey()}|${i}`, i);
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
@@ -200,7 +200,7 @@ function boardsFor(rt) {
         });
       });
     };
-    const z = NOW_Z + (two && i % 2 ? 6.6 : 4.7);
+    const z = NOW_Z - (two && i % 2 ? 4.9 : 3.0);   // 糸の奥（走り終えた側）に立てて、これからのスジを隠さない
     const h = H.popup(pts, paint, { x: xs[i], z, yaw: ((i * 37) % 7 - 3) * 0.012, res: 2.4, effects: 1, order: i * 0.2 });
     h.group.visible = false;
     return h;
