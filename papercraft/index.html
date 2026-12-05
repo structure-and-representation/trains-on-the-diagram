@@ -34,18 +34,20 @@
   #play { background: var(--ink); color: var(--paper); min-width: 5.5em; }
   select { border: 1px solid var(--line); background: var(--paper); border-radius: 2px; padding: 2px 5px; }
   #count b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
-  /* 1時点を選ぶスライダー: 端から端まで同じ線、丸いつまみ、最小・最大・選択中の時刻を数値で示す */
-  #seekbox { flex: 1 1 300px; min-width: 240px; display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; align-items: center;
-    font-variant-numeric: tabular-nums; font-size: 12px; }
-  #seekrail { grid-column: 2; grid-row: 1; position: relative; height: 15px; }
-  #seekval { position: absolute; bottom: -3px; transform: translateX(-50%); color: var(--ink); font-weight: 700; font-size: 13px; white-space: nowrap; pointer-events: none; }
-  #seekmin { grid-column: 1; grid-row: 2; } #seekmax { grid-column: 3; grid-row: 2; }
-  #seek { grid-column: 2; grid-row: 2; width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; background: transparent; height: 28px; margin: 0; cursor: ew-resize; }
-  #seek::-webkit-slider-runnable-track { height: 2px; background: var(--line); border-radius: 1px; }
-  #seek::-moz-range-track { height: 2px; background: var(--line); border-radius: 1px; }
+  /* 時刻のスライダー: 1日を1本の線にして、3時間ごとの時刻を札で、1時間ごとを点で刻む。つまみは赤い輪。線は左右とも同じ見た目 */
+  #seekbox { flex: 1 1 420px; min-width: 240px; position: relative; height: 34px; margin: 0 22px; font-variant-numeric: tabular-nums; }   /* 左右の余白は、両端の札がはみ出す分 */
+  #seekline { position: absolute; left: 11px; right: 11px; top: 50%; height: 2px; margin-top: -1px; background: var(--line); border-radius: 1px; }
+  #seekscale { position: absolute; left: 11px; right: 11px; top: 0; bottom: 0; pointer-events: none; }
+  #seekscale i { position: absolute; top: 50%; width: 5px; height: 5px; margin: -2.5px 0 0 -2.5px; border-radius: 50%; background: var(--sub); }
+  #seekscale b { position: absolute; top: 50%; transform: translate(-50%, -50%); background: var(--paper); border: 1px solid var(--line); border-radius: 3px;
+    padding: 1px 6px; font-size: 12px; font-weight: 600; color: var(--ink); line-height: 1.5; white-space: nowrap; }
+  #seekscale b.end { color: var(--sub); font-weight: 400; }
+  #seek { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; -webkit-appearance: none; appearance: none; background: transparent; cursor: ew-resize; }
+  #seek::-webkit-slider-runnable-track { height: 34px; background: transparent; }
+  #seek::-moz-range-track { height: 34px; background: transparent; }
   #seek::-moz-range-progress { background: transparent; }
-  #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -9px; border: 3px solid var(--bg); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
-  #seek::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--bg); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 22px; margin-top: 6px; border: 5px solid #c2432c; border-radius: 50%; background: #fffaf0; box-shadow: 0 1px 3px rgba(90, 58, 32, .45); }
+  #seek::-moz-range-thumb { width: 12px; height: 12px; border: 5px solid #c2432c; border-radius: 50%; background: #fffaf0; box-shadow: 0 1px 3px rgba(90, 58, 32, .45); }
   #tip { position: fixed; z-index: 3; pointer-events: none; display: none; background: var(--ink); color: var(--paper); font-size: 12px; line-height: 1.5;
     padding: 5px 9px; border-radius: 2px; white-space: nowrap; transform: translate(-50%, -140%); }
   #credit { flex: 1 1 100%; font-size: 11px; line-height: 1.5; border-top: 1px solid #ddd2bb; padding-top: 4px; }
@@ -70,7 +72,6 @@
   <h1>走るダイヤグラム<small>紙工作版</small></h1>
   <div class="tabs group" id="layout" role="group" aria-label="全路線"><span>全路線</span><button data-m="rows" aria-pressed="false">並べる</button><button data-m="map" aria-pressed="false">地図</button></div>
   <div class="tabs group" id="routes" role="group" aria-label="1路線"><span>1路線</span></div>
-  <div class="tabs" id="days" role="group" aria-label="ダイヤ"></div>
   <a id="flat" href="../">平面の図で見る</a>
 </div>
 <div id="msg">紙を切っています…</div>
@@ -85,11 +86,11 @@
   <label>速さ <select id="speed">
     <option value="1">実時間</option><option value="30">30倍</option><option value="60" selected>60倍</option><option value="180">180倍</option><option value="600">600倍</option>
   </select></label>
+  <div class="tabs" id="days" role="group" aria-label="ダイヤ"></div>
   <div id="seekbox">
-    <div id="seekrail"><output id="seekval" for="seek">--:--</output></div>
-    <span id="seekmin" title="始発の10分前">--:--</span>
+    <div id="seekline"></div>
+    <div id="seekscale" aria-hidden="true"></div>
     <input id="seek" type="range" step="30" aria-label="時刻">
-    <span id="seekmax" title="終電の10分後">--:--</span>
   </div>
   <button id="now">いまの時刻へ</button>
   <span class="tabs" role="group" aria-label="音"><button id="sfx" aria-pressed="true">効果音</button></span>

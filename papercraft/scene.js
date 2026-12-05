@@ -359,8 +359,7 @@ function setAll() {
   const all = RT.map(tripsOf).flat();
   dayStart = Math.min(...all.map((t) => t.t0)) - 600; dayEnd = Math.max(...all.map((t) => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
-  const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
-  $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
+  buildScale();
   document.querySelectorAll('#routes button').forEach((b) => b.setAttribute('aria-pressed', false));
   $('days').replaceChildren(...[['wd', '平日'], ['sa', '土曜'], ['hd', '休日']].map(([d, label]) => {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === S.day); return b;
@@ -465,6 +464,20 @@ addEventListener('keydown', toyUnlock, { once: true });
   addEventListener('pointerdown', first, true);
 }
 
+// 時刻のスライダーの目盛り: 両端に始まりと終わりの時刻、あいだに3時間ごとの札と1時間ごとの点（幅が狭いときは札を6時間ごとに）
+function buildScale() {
+  const box = $('seekscale'), span = dayEnd - dayStart, pct = (t) => ((t - dayStart) / span * 100).toFixed(3) + '%';
+  const label = (t) => (t >= 86400 ? '翌' : '') + hm(t), every = box.clientWidth < 560 ? 6 : 3, minGap = span * (box.clientWidth < 560 ? 0.13 : 0.07), els = [];
+  const add = (tag, t, text, cls) => { const e = document.createElement(tag); e.style.left = pct(t); if (text) e.textContent = text; if (cls) e.className = cls; els.push(e); };
+  for (let t = Math.ceil(dayStart / 3600) * 3600; t < dayEnd; t += 3600) {
+    const far = t - dayStart > minGap && dayEnd - t > minGap;      // 両端の札と重なる位置は空ける
+    if (far && (t / 3600) % every === 0) add('b', t, label(t)); else if (t - dayStart > minGap * 0.6 && dayEnd - t > minGap * 0.6) add('i', t);
+  }
+  add('b', dayStart, label(dayStart), 'end'); add('b', dayEnd, label(dayEnd), 'end');
+  box.replaceChildren(...els);
+}
+addEventListener('resize', () => buildScale());
+
 // ---- 進行 -------------------------------------------------------------------------------------------------------
 let jumpNext = true, clockText = '', countN = -1, simTime = 0;
 function setRoute() {
@@ -472,8 +485,7 @@ function setRoute() {
   const rt = RT[S.route], trips = tripsNow();
   dayStart = Math.min(...trips.map((t) => t.t0)) - 600; dayEnd = Math.max(...trips.map((t) => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
-  const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
-  $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
+  buildScale();
   pending = null; switching = false; document.querySelectorAll('#layout button').forEach((b) => b.setAttribute('aria-pressed', false));
   if (ALL.group) ALL.group.visible = false;
   strip.visible = true; nowThread.visible = true; if (POST) POST.o.farGain = 1.25;
@@ -494,10 +506,9 @@ H.onStep((time, dt) => {
   morphStep(dt); updateNotices(); followStep(time, dt);
   for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs) && !(hiding[i].note && hiding[i].note.noteKind === hiding[i].kind)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
-  if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
+  if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; }
   if (running.length !== countN) { countN = running.length; $('count').firstElementChild.textContent = countN; }
   if (!seeking) $('seek').value = S.t;   // つまみを押さえている間だけ、再生に追従させない
-  $('seekval').style.left = `calc(10px + (100% - 20px) * ${((S.t - dayStart) / (dayEnd - dayStart)).toFixed(5)})`;
 });
 
 // ---- 操作 -------------------------------------------------------------------------------------------------------
