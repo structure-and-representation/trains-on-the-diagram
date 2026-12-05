@@ -21,6 +21,7 @@ import { createHarness } from './harness.js';
 
 const $ = (id) => document.getElementById(id);
 const DATA = await (await fetch('../data.json')).json();
+const WATER = await fetch('./water.json').then((r) => r.json()).catch(() => []);   // 海・川・湖の面（国土地理院ベクトルタイルから。経度・緯度）
 const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];   // GTFSのcalendar_dates
 const S = { all: false, map: false, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
 
@@ -272,7 +273,15 @@ function buildAll() {
     g.fillStyle = 'rgba(58,44,34,0.7)'; g.font = `600 ${0.95 * p}px ${sans}`; g.fillText(`${total.toFixed(1)} km・${st.length}駅`, X(X0) + nw + 0.8 * p, Y(z - 2.4));
     g.fillText(st[0][0], X(X0), Y(z + 2.0)); g.textAlign = 'right'; g.fillText(st[st.length - 1][0], X(ALL.x(total)), Y(z + 2.0));   // 両端の駅
   }));
-  ALL.mapSheet = sheetOf((g) => {                       // 地図の紙: 路線名、両端の駅、乗換駅（同じ駅名が2路線以上にある駅）。重なる名前は刷らない
+  ALL.mapSheet = sheetOf((g) => {
+    // 水域を青い紙の色で刷る。穴（島や中州）は偶奇規則で抜く
+    const wx = (lon) => X((lon - lon0) * kx * sc), wy = (lat) => Y(zc - (lat - lat0) * ky * sc);
+    g.fillStyle = '#86b4dc'; g.strokeStyle = 'rgba(50,100,150,0.6)'; g.lineWidth = 0.035 * p; g.lineJoin = 'round';
+    for (const poly of WATER) {
+      g.beginPath();
+      for (const ring of poly) { ring.forEach(([lon, lat], k) => (k ? g.lineTo(wx(lon), wy(lat)) : g.moveTo(wx(lon), wy(lat)))); g.closePath(); }
+      g.fill('evenodd'); g.stroke();
+    }                       // 地図の紙: 路線名、両端の駅、乗換駅（同じ駅名が2路線以上にある駅）。重なる名前は刷らない
     const placed = [], count = new Map(); for (const rt of RT) for (const n of new Set(rt.r.stops.map((s) => s[0]))) count.set(n, (count.get(n) || 0) + 1);
     const put = (text, q, font, color, off) => {
       g.font = font; const w = g.measureText(text).width, h = parseFloat(font.match(/([\d.]+)px/)[1]) * 1.15, cx = X(q.x), cy = Y(q.z);
