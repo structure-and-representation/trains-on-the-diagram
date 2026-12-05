@@ -44,7 +44,11 @@ h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
 #play{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:6px;padding:4px 12px;cursor:pointer;min-width:5.5em}
 #now{border:1px solid var(--line);background:none;border-radius:6px;padding:4px 10px;cursor:pointer}
 #bar select{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 6px}
-#seek{flex:1 1 220px;min-width:160px;-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:ew-resize}
+#seekbox{flex:1 1 300px;min-width:240px;display:grid;grid-template-columns:auto 1fr auto;column-gap:8px;align-items:center;font-variant-numeric:tabular-nums;font-size:11.5px}
+#seekrail{grid-column:2;grid-row:1;position:relative;height:15px}
+#seekval{position:absolute;bottom:-3px;transform:translateX(-50%);color:var(--ink);font-weight:700;font-size:12.5px;white-space:nowrap;pointer-events:none}
+#seekmin{grid-column:1;grid-row:2}#seekmax{grid-column:3;grid-row:2}
+#seek{grid-column:2;grid-row:2;width:100%;min-width:0;-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:ew-resize}
 #seek::-webkit-slider-runnable-track{height:2px;background:var(--line);border-radius:1px}
 #seek::-moz-range-track{height:2px;background:var(--line);border-radius:1px}
 #seek::-moz-range-progress{background:transparent}
@@ -61,7 +65,12 @@ h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
   <label>表示範囲 <select id="span">
     <option value="40">40分</option><option value="80" selected>80分</option><option value="160">160分</option><option value="320">320分</option>
   </select></label>
-  <input id="seek" type="range" step="30" aria-label="時刻">
+  <div id="seekbox">
+    <div id="seekrail"><output id="seekval" for="seek">--:--</output></div>
+    <span id="seekmin" title="始発の10分前">--:--</span>
+    <input id="seek" type="range" step="30" aria-label="時刻">
+    <span id="seekmax" title="終電の10分後">--:--</span>
+  </div>
   <button id="now">いまの時刻へ</button>
   <span id="count">走行中 <b>–</b> 本</span>
 </div>
@@ -130,6 +139,8 @@ function setRoute() {
   dayStart = Math.min(...trips.map(t => t.t0)) - 600;
   dayEnd = Math.max(...trips.map(t => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd;
+  const end = t => (t >= 86400 ? '翌' : '') + hm(t);
+  $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
   S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route));
   draw();
@@ -245,6 +256,9 @@ function draw() {
   $('clock').textContent = hm(S.t);
   $('count').firstElementChild.textContent = trains.length;
   if (document.activeElement !== $('seek')) $('seek').value = S.t;
+  // つまみ（直径20px）の中心の真上に、選択中の時刻を出す
+  const f = (S.t - dayStart) / (dayEnd - dayStart);
+  $('seekval').textContent = hm(S.t); $('seekval').style.left = `calc(10px + (100% - 20px) * ${f.toFixed(5)})`;
 }
 
 function frame(ts) {
