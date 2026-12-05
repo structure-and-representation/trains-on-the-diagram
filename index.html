@@ -255,7 +255,7 @@ function draw() {
   }
   $('clock').textContent = hm(S.t);
   $('count').firstElementChild.textContent = trains.length;
-  if (document.activeElement !== $('seek')) $('seek').value = S.t;
+  if (!seeking) $('seek').value = S.t;   // つまみを押さえている間だけ、再生に追従させない
   // つまみ（直径20px）の中心の真上に、選択中の時刻を出す
   const f = (S.t - dayStart) / (dayEnd - dayStart);
   $('seekval').textContent = hm(S.t); $('seekval').style.left = `calc(10px + (100% - 20px) * ${f.toFixed(5)})`;
@@ -304,6 +304,9 @@ $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.pl
 $('speed').onchange = e => { S.speed = +e.target.value; };
 $('span').onchange = e => { S.span = +e.target.value; draw(); };
 $('seek').oninput = e => { S.t = +e.target.value; draw(); };
+let seeking = false;
+$('seek').addEventListener('pointerdown', () => { seeking = true; });
+for (const ev of ['pointerup', 'pointercancel', 'blur']) $('seek').addEventListener(ev, () => { seeking = false; });
 // 日本時間のいま。午前3時までは前日のダイヤの続きとして扱い、祝日はGTFSのcalendar_datesに従う
 const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];
 function goNow() {

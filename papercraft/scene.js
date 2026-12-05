@@ -244,7 +244,7 @@ H.onStep((time, dt) => {
   const txt = hm(S.t);
   if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
   if (running.length !== countN) { countN = running.length; $('count').firstElementChild.textContent = countN; }
-  if (document.activeElement !== $('seek')) $('seek').value = S.t;
+  if (!seeking) $('seek').value = S.t;   // つまみを押さえている間だけ、再生に追従させない
   $('seekval').style.left = `calc(10px + (100% - 20px) * ${((S.t - dayStart) / (dayEnd - dayStart)).toFixed(5)})`;
 });
 
@@ -272,6 +272,9 @@ $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.pl
 if (!S.playing) $('play').textContent = '再生';
 $('speed').onchange = (e) => { S.speed = +e.target.value; };
 $('seek').oninput = (e) => jumpTo(+e.target.value);
+let seeking = false;
+$('seek').addEventListener('pointerdown', () => { seeking = true; });
+for (const ev of ['pointerup', 'pointercancel', 'blur']) $('seek').addEventListener(ev, () => { seeking = false; });
 $('now').onclick = goNow;
 addEventListener('keydown', (e) => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('play').click(); } });
 const canvas = H.renderer.domElement, tip = $('tip'), _v = new THREE.Vector3();
