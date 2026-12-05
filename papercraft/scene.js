@@ -232,7 +232,7 @@ function showRoute(i, now) {
 // ---- 全路線のいま: 時間の軸を外し、6路線の「いま」の糸だけを奥行きに並べる。横は実距離の比率 ----------------
 const KM_MAX = Math.max(...RT.map((rt) => rt.r.stops[rt.r.stops.length - 1][1]));
 const ALL = { x: (km) => X0 + SPAN * km / KM_MAX, z: [], k: (rt) => (rt.r.id === '6' ? 0.42 : 0.66) / rt.scale, group: null };
-let POST = null;
+let POST = null, pending = null, switching = false;
 function buildAll() {
   if (ALL.group) return;
   const zFar = -0.55 * BOARD_Z, zNear = BOARD_Z - 4, gap = (zNear - zFar) / (RT.length - 1), d0 = zFar - 6, d1 = zNear + 5, p = 28;
@@ -261,13 +261,20 @@ function buildAll() {
     const th = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.13), nowThread.material);
     th.position.set(X0 + len / 2 - 0.6, 0.075, ALL.z[i]); th.receiveShadow = true; ALL.group.add(th);
   });
-  H.scene.add(ALL.group);
+  ALL.group.visible = false; H.scene.add(ALL.group);
 }
 function setAll() {
-  buildAll(); deselect(); parkAll();
-  if (shown >= 0) { const old = RT[shown]; old.boards.forEach((h, j) => H.fold(h, false, j * 0.012)); hiding.push({ at: simTime + 1.6, hs: old.boards }); shown = -1; }
-  strip.visible = false; nowThread.visible = false; ALL.group.visible = true;
-  if (POST) POST.o.farGain = 0.2;                       // 奥の糸もぼかさない
+  buildAll(); deselect();
+  const open = () => {                                  // 全路線の紙を出し、列車を紙から起こす
+    parkAll(); strip.visible = false; nowThread.visible = false; ALL.group.visible = true; switching = false;
+    if (POST) POST.o.farGain = 0.2;                     // 奥の糸もぼかさない
+  };
+  if (shown >= 0) {                                     // 1路線の画面から: 先に駅名標と列車をたたみ、たたみ終えてから開く
+    const old = RT[shown]; old.boards.forEach((h, j) => H.fold(h, false, j * 0.012));
+    for (const q of old.slots) if (q.trip) q.h.set(0, 0);
+    const wait = old.boards.length * 0.012 + 0.8;   // 最後の札がたたみ終わるまで（実測で約0.6秒）に少し余裕をみる
+    hiding.push({ at: simTime + wait, hs: old.boards }); shown = -1; switching = true; pending = { at: simTime + wait, fn: open };
+  } else if (!pending) open();
   const all = RT.map(tripsOf).flat();
   dayStart = Math.min(...all.map((t) => t.t0)) - 600; dayEnd = Math.max(...all.map((t) => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
@@ -277,9 +284,47 @@ function setAll() {
   $('days').replaceChildren(...[['wd', '平日'], ['sa', '土曜'], ['hd', '休日']].map(([d, label]) => {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === S.day); return b;
   }));
-  jumpNext = true;
 }
 const refresh = () => (S.all ? setAll() : setRoute());
+
+// ---- 列車が1本も走っていない路線に立つ札: 「始発前」「本日の運行は終了」 ---------------------------------------
+function rangeOf(rt) {
+  const trips = tripsOf(rt); if (!trips.range) trips.range = [Math.min(...trips.map((t) => t.t0)), Math.max(...trips.map((t) => t.t1))];
+  return trips.range;
+}
+function noticeCard(rt, kind) {
+  const key = 'note_' + kind; if (rt[key]) return rt[key];
+  const text = [...(kind === 'pre' ? '始発前' : '本日の運行は終了')], ch = 0.72, w = text.length * ch * 1.05 + 0.7, hh = 1.25;
+  const paint = (P) => {
+    P.fill('#f4eddb');
+    P.layer([[-w / 2, hh - 0.16], [w / 2, hh - 0.16], [w / 2, hh], [-w / 2, hh]], rt.r.color, { depth: 0.2 });
+    P.draw((g) => {
+      const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0);
+      g.fillStyle = 'rgba(46,34,26,0.92)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `700 ${ch * m.a}px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif`;
+      text.forEach((c, j) => g.fillText(c, m.a * ((j - (text.length - 1) / 2) * ch * 1.05) + m.e, m.d * (hh - 0.16) / 2 + m.f));
+    });
+  };
+  const h = H.popup([[-w / 2, 0], [w / 2, 0], [w / 2, hh], [-w / 2, hh]], paint, { x: 0, z: 0, yaw: 0, res: 2.4, effects: 1, order: 0 });
+  h.group.visible = false; return (rt[key] = h);
+}
+function updateNotices() {
+  const count = new Map(); for (const q of running) count.set(q.rt, (count.get(q.rt) || 0) + 1);
+  RT.forEach((rt, i) => {
+    let want = null;
+    if (!switching && (S.all ? ALL.group && ALL.group.visible : i === S.route) && !count.get(rt)) {
+      const [first, last] = rangeOf(rt); want = S.t < first ? 'pre' : S.t > last ? 'post' : null;
+    }
+    if (rt.noteKind === want) return;
+    if (rt.noteKind) { const h = rt['note_' + rt.noteKind]; h.set(0, 0); hiding.push({ at: simTime + 1.2, hs: [h], note: rt, kind: rt.noteKind }); }
+    rt.noteKind = want;
+    if (want) {
+      const h = noticeCard(rt, want), len = SPAN * rt.r.stops[rt.r.stops.length - 1][1] / KM_MAX;
+      h.group.position.x = S.all ? X0 + len / 2 : 0; h.group.position.z = (S.all ? ALL.z[i] : NOW_Z) - 0.5;
+      h.group.visible = true; h.reset(0); h.set(1, 0.25);
+    }
+  });
+}
 
 // ---- 進行 -------------------------------------------------------------------------------------------------------
 let jumpNext = true, clockText = '', countN = -1, simTime = 0;
@@ -289,6 +334,7 @@ function setRoute() {
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
   $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
+  pending = null; switching = false;
   if (ALL.group) ALL.group.visible = false;
   strip.visible = true; nowThread.visible = true; if (POST) POST.o.farGain = 1.25;
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route + 1));
@@ -302,9 +348,11 @@ function setRoute() {
 H.onStep((time, dt) => {
   simTime = time;
   if (S.playing) { S.t += dt * S.speed; if (S.t > dayEnd) { S.t = dayStart; jumpNext = true; } }
-  updateTiles(); updateTrains(jumpNext); jumpNext = false;
-  followStep(time, dt);
-  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
+  if (pending && time >= pending.at) { const fn = pending.fn; pending = null; fn(); }
+  updateTiles();
+  if (switching) running = []; else { updateTrains(jumpNext); jumpNext = false; }
+  updateNotices(); followStep(time, dt);
+  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs) && !(hiding[i].note && hiding[i].note.noteKind === hiding[i].kind)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
   if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
   if (running.length !== countN) { countN = running.length; $('count').firstElementChild.textContent = countN; }
@@ -500,5 +548,5 @@ H.setCameraController((time, dt, ctx) => {   // 最初の1コマだけ: 後処�
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
-window.__diagram = { S, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
+window.__diagram = { S, RT, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
   pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
