@@ -8,7 +8,7 @@
 // PALETTE  紙 #e8e6dd, 地 #dfddd3（レンズの色調整で暖かく寄るぶん、やや青く灰色に書いている）, 墨 #3a2c22, 罫 墨の14〜50%, スジ 路線色を墨へ15%寄せた色,
 //          車体 #f4eddc, 窓 #39414f, 屋根 #8a8474, 駅名標の柱 #6b5a48, 糸 #c2432c, 影 琥珀 #a0602c
 // LIGHT    昼。キーは左奥から（ハーネスの既定）
-// LENS     fov 26, 俯角 50, 糸は画面の中央よりやや上。ピントの帯は糸の前後で、奥（過去）ほどぼける
+// LENS     fov 26, 俯角 50, 糸は画面の中央よりやや上。ピントは糸から手前（これから）に合わせ、奥（過去）は強くぼかす
 // GROUND   時刻表の紙そのもの。10分ごとの罫、20分ごとの折り目
 // MOTION   列車と駅名標は折り目を軸に起き上がる。紙は等速で流れる
 // SOUND    路線を切り替えて駅名標が立つときだけ、紙の音
@@ -33,9 +33,10 @@ const K = DIST / 66;
 
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
-  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, -0.8],
+  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, 6 * K],
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
-  lens: { focusBand: 0.5, ramp: 0.5, maxBlur: 7, nearGain: 0.6, haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.18, greenDesat: 0.1, vignette: 0.02 },
+  lens: { focusBand: 0.34, ramp: 0.24, maxBlur: 22, nearGain: 0.15, farGain: 1.6,   // 糸から手前はくっきり、奥（過去）は強くぼかして読めなくする
+    haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
 });
 // 駅名標を立てる位置: 画面の下端近く（操作の札のすぐ上）にあたる、紙の上のz
 const _hit = H.groundAt(0, -0.64), BOARD_Z = Math.max(8, (Array.isArray(_hit) ? _hit[1] : _hit?.z) ?? 18 * K);
