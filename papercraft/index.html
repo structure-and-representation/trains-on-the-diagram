@@ -97,6 +97,9 @@
   <span id="count">走行中 <b>–</b> 本</span>
   <div id="credit">時刻表の紙が手前から奥へ流れ、赤い糸が「いま」。手前がこれから、奥が走り終えた時間です。糸の上の列車が、いま走っている列車です。列車をクリックすると、その列車を追いかけます。「全路線」では、6路線のいまを実距離の比率で並べるか、地図の形に置いて見られます（地図は駅と駅を直線で結んだものです）。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。地図の水域は<a href="https://maps.gsi.go.jp/development/vt.html" target="_blank" rel="noopener">国土地理院ベクトルタイル</a>を加工。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
 </div>
-<script type="module" src="./scene.js"></script>
+<script>
+  // ページ本体と scene.js の版がずれないように、ページの更新日時を付けて読み込む（古い scene.js がブラウザに残るのを避ける）
+  { const s = document.createElement('script'); s.type = 'module'; s.src = './scene.js?v=' + encodeURIComponent(document.lastModified); document.body.append(s); }
+</script>
 </body>
 </html>
