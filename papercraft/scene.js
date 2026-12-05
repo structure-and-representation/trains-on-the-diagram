@@ -25,7 +25,7 @@ const S = { route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
-const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 10;   // 時刻表の紙は20分ごとの蛇腹
+const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 12;   // 時刻表の紙は20分ごとの蛇腹
 const INK = '#3a2c22', SHEET = '#e8e6dd', NOW_Z = 0, TRACK = 0.62;
 const aspect = innerWidth / innerHeight, FOV = 26;
 const DIST = Math.min(180, Math.max(84, (SPAN + 22) / (2 * Math.tan(FOV * Math.PI / 360) * Math.max(1, aspect))));   // 路線の全長が画面に入る距離（レンズは短辺基準）
@@ -38,8 +38,8 @@ const H = createHarness({
   lens: { focusBand: 0.36, ramp: 0.55, maxBlur: 22, nearGain: 0.15, farGain: 1.25,   // 糸から手前はくっきり。奥（過去）は糸を離れるほど少しずつぼけ、やがて読めなくなる
     haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
 });
-// 駅名標を立てる位置: 画面の下端近く（操作の札のすぐ上）にあたる、紙の上のz
-const _hit = H.groundAt(0, -0.64), BOARD_Z = Math.max(8, (Array.isArray(_hit) ? _hit[1] : _hit?.z) ?? 18 * K);
+// 画面の形（横長・縦長）と上下の操作の札の大きさから、H.start() のあとで決める値
+let BOARD_Z = 18 * K, FUT_MIN = 30 * K, PAST_MIN = 90;   // 駅名標を立てるz、手前・奥に見えている時間（分）
 H.printGround(({ washes }) => washes(['#dfddd3', '#d8d5c9', '#e5e3da']));
 
 // ---- データ ---------------------------------------------------------------------------------------------------
@@ -111,8 +111,8 @@ function printTile(tile, idx) {
   tile.tex.needsUpdate = true;
 }
 function updateTiles() {
-  const lo = Math.floor((S.t - 64 * 60 * K) / (TILE_MIN * 60)), hi = Math.floor((S.t + 30 * 60 * K) / (TILE_MIN * 60)), want = new Map();
-  for (let i = lo; i <= hi && want.size < POOL; i++) want.set(`${S.route}|${dayKey()}|${i}`, i);
+  const lo = Math.floor((S.t - PAST_MIN * 60) / (TILE_MIN * 60)), hi = Math.floor((S.t + FUT_MIN * 60) / (TILE_MIN * 60)), want = new Map();
+  for (let i = hi; i >= lo && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|${i}`, i);   // 手前（これから）を優先して刷る
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
   for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx); }
@@ -295,6 +295,13 @@ canvas.addEventListener('pointermove', (e) => {   // 列車に近づけると、
 canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
 
 H.start();
+{ // 糸を、上下の操作の札のあいだの上から42%に置く。駅名標は下の札のすぐ上に立てる（スマホの縦長画面でも隠れない）
+  const zAt = (sy) => { const h = H.groundAt(0, sy); return h == null ? null : (Array.isArray(h) ? h[1] : h.z); };
+  const topB = $('top').getBoundingClientRect().bottom, botT = $('bottom').getBoundingClientRect().top, ndc = (y) => 1 - 2 * y / innerHeight;
+  const zg = zAt(ndc(topB + 0.42 * (botT - topB))) ?? 0, zb = zAt(ndc(botT - 12)), zn = zAt(-1), zf = zAt(1);
+  H.target.z -= zg;
+  BOARD_Z = Math.max(5, (zb ?? 18 * K) - zg); FUT_MIN = (zn ?? 30 * K) - zg + 8; PAST_MIN = Math.min(90, zf == null ? 90 : zg - zf + 8);
+}
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
