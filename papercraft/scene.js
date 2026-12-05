@@ -338,12 +338,12 @@ function morphStep(dt) {
   applyMorph();
 }
 function setLayout(map) {                               // 「並べる／地図」の切り替え
-  S.map = map; writeHash(); document.querySelectorAll('#layout button').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.m === 'map') === S.map));
+  S.map = map; writeHash(); document.querySelectorAll('#layout button').forEach((b) => b.setAttribute('aria-pressed', S.all && (b.dataset.m === 'map') === S.map));
   if (ALL.group && ALL.group.visible && ALL.m !== (map ? 1 : 0)) toyRun(map ? [72, 79, 76, 84] : [84, 76, 79, 72], 0.1, 0.08);
 }
 function setAll() {
   buildAll(); deselect(); writeHash();
-  $('layout').hidden = false; setLayout(S.map);
+  setLayout(S.map);
   const open = () => {                                  // 全路線の紙を出し、列車を紙から起こす
     ALL.m = S.map ? 1 : 0; applyMorph();
     parkAll(); strip.visible = false; nowThread.visible = false; ALL.group.visible = true; switching = false;
@@ -361,7 +361,7 @@ function setAll() {
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
   $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
-  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === 0));
+  document.querySelectorAll('#routes button').forEach((b) => b.setAttribute('aria-pressed', false));
   $('days').replaceChildren(...[['wd', '平日'], ['sa', '土曜'], ['hd', '休日']].map(([d, label]) => {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === S.day); return b;
   }));
@@ -474,10 +474,10 @@ function setRoute() {
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
   $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
-  pending = null; switching = false; $('layout').hidden = true;
+  pending = null; switching = false; document.querySelectorAll('#layout button').forEach((b) => b.setAttribute('aria-pressed', false));
   if (ALL.group) ALL.group.visible = false;
   strip.visible = true; nowThread.visible = true; if (POST) POST.o.farGain = 1.25;
-  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route + 1));
+  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route));
   const key = dayKey();
   $('days').replaceChildren(...(rt.r.sa ? [['wd', '平日'], ['sa', '土曜'], ['hd', '休日']] : [['wd', '平日'], ['hd', '土休日']]).map(([d, label]) => {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === key); return b;
@@ -513,14 +513,14 @@ function goNow() {   // 日本時間のいま。午前3時までは前日のダ�
   S.day = (wk === 'Sun' || HOLIDAYS.includes(ymd)) ? 'hd' : wk === 'Sat' ? 'sa' : 'wd';
   S.t = t; refresh();
 }
-{ const b = document.createElement('button'); b.textContent = '全路線'; b.onclick = () => { if (!S.all) { S.all = true; setAll(); } }; $('routes').append(b); }
 DATA.forEach((r, i) => {
   const b = document.createElement('button'), dot = document.createElement('i');
   dot.style.background = r.color; b.append(dot, r.name.replace(/（.*/, ''));
   b.onclick = () => { if (S.all || S.route !== i) { S.all = false; S.route = i; setRoute(); } };
   $('routes').append(b);
 });
-$('layout').onclick = (e) => { const m = e.target.dataset.m; if (m) setLayout(m === 'map'); };
+// 「全路線」は、並べ方の2つのボタンそのものが入口。押すと全路線の画面になり、その並べ方で表示する
+$('layout').onclick = (e) => { const m = e.target.dataset.m; if (!m) return; if (S.all) setLayout(m === 'map'); else { S.all = true; S.map = m === 'map'; setAll(); } };
 $('days').onclick = (e) => { const d = e.target.dataset.d; if (d && (S.all || !(d === 'hd' && S.day === 'sa' && !RT[S.route].r.sa))) { S.day = d; refresh(); } };
 $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
 if (!S.playing) $('play').textContent = '再生';
