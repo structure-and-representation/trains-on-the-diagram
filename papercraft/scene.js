@@ -35,8 +35,10 @@ const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
   view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, -0.8],
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
-  lens: { focusBand: 0.5, ramp: 0.5, maxBlur: 7, haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.18, greenDesat: 0.1, vignette: 0.02 },
+  lens: { focusBand: 0.5, ramp: 0.5, maxBlur: 7, nearGain: 0.6, haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.18, greenDesat: 0.1, vignette: 0.02 },
 });
+// 駅名標を立てる位置: 画面の下端近く（操作の札のすぐ上）にあたる、紙の上のz
+const _hit = H.groundAt(0, -0.64), BOARD_Z = Math.max(8, (Array.isArray(_hit) ? _hit[1] : _hit?.z) ?? 18 * K);
 H.printGround(({ washes }) => washes(['#dfddd3', '#d8d5c9', '#e5e3da']));
 
 // ---- データ ---------------------------------------------------------------------------------------------------
@@ -177,10 +179,10 @@ function updateTrains(jump) {
 }
 function parkTrains(rt) { for (const s of rt.slots) { s.trip = null; s.closing = false; s.h.reset(0); s.h.group.visible = false; } rt.slotOf.clear(); }
 
-// ---- 駅名標: 柱の上の札に、縦書きの駅名と路線色の帯 ---------------------------------------------------------
+// ---- 駅名標: 柱の上の札に、縦書きの駅名と路線色の帯。画面の手前に並ぶ、駅の軸の見出し ---------------------------------------------------------
 function boardsFor(rt) {
   if (rt.boards) return rt.boards;
-  const ch = Math.min(0.62, Math.max(0.42, rt.avg * 0.3)), w = ch * 1.55, xs = rt.r.stops.map((s) => rt.x(s[1]));
+  const ch = Math.min(0.72, Math.max(0.56, rt.avg * 0.42)), w = ch * 1.55, xs = rt.r.stops.map((s) => rt.x(s[1]));
   let minGap = Infinity; for (let i = 1; i < xs.length; i++) minGap = Math.min(minGap, xs[i] - xs[i - 1]);
   const two = minGap < w * 1.12;   // 駅が詰まっている路線は、札を前後2列に振り分ける
   rt.boards = rt.r.stops.map(([name], i) => {
@@ -200,7 +202,7 @@ function boardsFor(rt) {
         });
       });
     };
-    const z = NOW_Z - (two && i % 2 ? 4.9 : 3.0);   // 糸の奥（走り終えた側）に立てて、これからのスジを隠さない
+    const z = BOARD_Z - (two && i % 2 ? 2.4 : 0);   // 画面の手前の端に固定する。紙の縦罫をたどると、糸の上の列車につながる
     const h = H.popup(pts, paint, { x: xs[i], z, yaw: ((i * 37) % 7 - 3) * 0.012, res: 2.4, effects: 1, order: i * 0.2 });
     h.group.visible = false;
     return h;
