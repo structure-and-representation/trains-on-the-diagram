@@ -11,7 +11,8 @@
 // LENS     fov 26, 俯角 40, 糸は画面の中央よりやや上。ピントは糸から手前（これから）に合わせ、奥（過去）は強くぼかす
 // GROUND   時刻表の紙そのもの。10分ごとの罫、20分ごとの折り目
 // MOTION   列車と駅名標は折り目を軸に起き上がる。紙は等速で流れる
-// SOUND    列車が紙から起き上がるとき・たたまれるとき、駅名標が立つときに紙の音（間をあけて、まばらに）。
+// SOUND    効果音はおもちゃの音。列車が起き上がるときに高い「ポン」、たたまれるときに低い「コト」。
+//          音の高さは路線上の位置（左が低く右が高い、ハ長調の五音音階）。紙の音は使わない。
 //          音楽は書いた譜面をフェルトピアノで（ハ長調、63bpm、16小節）。音楽は切り替え式で、初期は切
 // BANNED   つや、黒い影、紙の外の机や空
 import * as THREE from 'three';
@@ -171,7 +172,7 @@ function runTrains(rt, jump, xOf, z0, k) {
     let s = rt.slotOf.get(tr);
     if (!s) {   // 始発: 紙から起き上がる（時刻を飛ばしたときは、立った状態から）
       s = takeSlot(rt); s.trip = tr; s.closing = false; rt.slotOf.set(tr, s); s.h.group.visible = true;
-      if (jump) s.h.reset(1); else { s.h.reset(0); trainFold(s.h, true); }
+      if (jump) s.h.reset(1); else { s.h.reset(0); trainFold(s.h, true, xOf(tr.km[0])); }
     }
     let i = 0; while (i < tr.arr.length - 1 && tr.arr[i + 1] <= t) i++;
     let km = tr.km[i], stopped = true, next = i;
@@ -182,7 +183,7 @@ function runTrains(rt, jump, xOf, z0, k) {
   for (const s of rt.slots) {
     if (s.trip && s.seen !== frameN) {   // 終点: 紙にたたまれる
       rt.slotOf.delete(s.trip); s.trip = null;
-      if (jump) { s.h.reset(0); s.h.group.visible = false; } else { trainFold(s.h, false); s.closing = true; }
+      if (jump) { s.h.reset(0); s.h.group.visible = false; } else { trainFold(s.h, false, s.h.group.position.x); s.closing = true; }
     }
     if (s.closing && s.h.p < 0.03) { s.closing = false; s.h.group.visible = false; }
   }
@@ -227,7 +228,7 @@ function showRoute(i, now) {
     const old = RT[shown]; parkTrains(old);
     old.boards.forEach((h, j) => H.fold(h, false, j * 0.012)); hiding.push({ at: now + 1.6, hs: old.boards });
   }
-  if (shown !== i) boardsFor(RT[i]).forEach((h, j) => { h.group.visible = true; h.reset(0); H.fold(h, true, 0.35 + j * 0.035); });
+  if (shown !== i) { boardsFor(RT[i]).forEach((h, j) => { h.group.visible = true; h.reset(0); H.fold(h, true, 0.35 + j * 0.035); }); toyRun([72, 76, 79, 84], 0.09); lastToy = performance.now() + 400; }
   shown = i;
 }
 
@@ -269,6 +270,7 @@ function setAll() {
   buildAll(); deselect();
   const open = () => {                                  // 全路線の紙を出し、列車を紙から起こす
     parkAll(); strip.visible = false; nowThread.visible = false; ALL.group.visible = true; switching = false;
+    toyRun([72, 76, 79, 84, 88], 0.07); lastToy = performance.now() + 500;
     if (POST) POST.o.farGain = 0.2;                     // 奥の糸もぼかさない
   };
   if (shown >= 0) {                                     // 1路線の画面から: 先に駅名標と列車をたたみ、たたみ終えてから開く
@@ -329,16 +331,36 @@ function updateNotices() {
 }
 
 // ---- 音 ---------------------------------------------------------------------------------------------------------
-// 効果音: 列車が紙から起き上がるとき・たたまれるときの紙の音。動き続ける世界が鳴り続けないよう、間をあけて鳴らす
+// 効果音: おもちゃをさわっているような、短くてかわいい音。動き続ける世界が鳴り続けないよう、間をあけて鳴らす
 // 音楽: 書いた譜面をフェルトピアノで弾く。左手は分散和音、右手は1小節に1〜3音
 const SND = { sfx: true, bgm: false };
 try { const v = JSON.parse(localStorage.getItem('totd-sound') || '{}'); if (typeof v.sfx === 'boolean') SND.sfx = v.sfx; if (typeof v.bgm === 'boolean') SND.bgm = v.bgm; } catch { /* 保存できない環境では既定のまま */ }
 const saveSnd = () => { try { localStorage.setItem('totd-sound', JSON.stringify(SND)); } catch { /* 同上 */ } };
-let lastTrainFlap = -1e9;
-function trainFold(h, open) {
-  const now = performance.now(), gap = S.all ? 1400 : 600;
-  if (SND.sfx && now - lastTrainFlap > gap) { lastTrainFlap = now; H.fold(h, open, 0); }
-  else { h.onStart = null; h.set(open ? 1 : 0, 0); }
+// おもちゃの音: 木琴のおもちゃを軽くたたいたような、短い正弦波の「ポン」。倍音をひとつ重ねて、すぐに消える
+let toy = null, lastToy = -1e9;
+function toyUnlock() {
+  if (!toy) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const ctx = new AC(), out = ctx.createGain(); out.gain.value = 0.55; out.connect(ctx.destination); toy = { ctx, out }; }
+  if (toy.ctx.state === 'suspended') toy.ctx.resume();
+}
+function toyNote(midi, { when = 0, vel = 0.16, pan = 0, dur = 0.34 } = {}) {
+  if (!SND.sfx || !toy || toy.ctx.state !== 'running') return;
+  const { ctx, out } = toy, t = ctx.currentTime + when + 0.01, f = 440 * 2 ** ((midi - 69) / 12);
+  const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vel, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const o1 = ctx.createOscillator(); o1.type = 'sine'; o1.frequency.setValueAtTime(f * 1.04, t); o1.frequency.exponentialRampToValueAtTime(f, t + 0.035);   // わずかに下がって落ち着く
+  const o2 = ctx.createOscillator(), g2 = ctx.createGain(); o2.type = 'sine'; o2.frequency.value = f * 4; g2.gain.setValueAtTime(0.22, t); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+  o1.connect(g); o2.connect(g2); g2.connect(g);
+  if (ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.max(-0.5, Math.min(0.5, pan)); g.connect(p); p.connect(out); } else g.connect(out);
+  o1.start(t); o2.start(t); o1.stop(t + dur + 0.05); o2.stop(t + dur + 0.05);
+}
+const toyRun = (notes, step = 0.075, vel = 0.11) => notes.forEach((m, i) => toyNote(m, { when: i * step, vel }));   // 札や列車がまとめて立つときの、短い駆け上がり
+const PENTA = [0, 2, 4, 7, 9];                           // ハ長調の五音音階（音楽と同じ調）
+function trainFold(h, open, x) {                        // 列車の起き上がり・たたみ。音は間をあけて、位置に応じた高さで
+  h.onStart = null; h.set(open ? 1 : 0, 0);
+  const now = performance.now(), gap = S.all ? 700 : 300;
+  if (now - lastToy < gap) return;
+  lastToy = now;
+  const k = Math.max(0, Math.min(4, Math.floor((x - X0) / SPAN * 5)));
+  toyNote((open ? 84 : 72) + PENTA[k], { vel: open ? 0.16 : 0.1, dur: open ? 0.34 : 0.22, pan: (x / SPAN) * 0.8 });
 }
 const SCORE = (() => {
   const chords = [[36, 43, 52, 55], [35, 43, 50, 55], [33, 40, 48, 52], [29, 41, 45, 52], [38, 45, 48, 53], [31, 43, 47, 50], [40, 47, 50, 55], [33, 40, 48, 52],
@@ -356,11 +378,12 @@ function setSfx(on) { SND.sfx = on; $('sfx').setAttribute('aria-pressed', on); s
 $('sfx').onclick = () => setSfx(!SND.sfx);
 $('bgm').onclick = () => setBgm(!SND.bgm);
 $('sfx').setAttribute('aria-pressed', SND.sfx); $('bgm').setAttribute('aria-pressed', SND.bgm);
+addEventListener('keydown', toyUnlock, { once: true });
 addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.metaKey && !e.ctrlKey && e.target.tagName !== 'INPUT') setBgm(!SND.bgm); });
-{ // 音は最初の操作のあとでしか鳴らせない。どこを押しても紙の音の準備が済むよう、最初の操作をキャンバスにも伝える
+{ // 音は最初の操作のあとでしか鳴らせない。どこを押しても、最初の操作で音の準備をする
   const first = (e) => {
     removeEventListener('pointerdown', first, true);
-    if (e.target !== H.renderer.domElement) H.renderer.domElement.dispatchEvent(new PointerEvent('pointerdown', { clientX: -99, clientY: -99 }));
+    toyUnlock();
     if (SND.bgm && !music.running) { music.unlock(); music.start(); }   // 前回「音楽 入」で閉じた場合
   };
   addEventListener('pointerdown', first, true);
@@ -571,7 +594,7 @@ $('inset').addEventListener('click', (e) => { if (e.target.id !== 'insetBack') {
 $('insetBack').addEventListener('click', () => deselect());
 
 H.start();
-{ const rf = H.recordFlap; H.recordFlap = (ev) => { if (SND.sfx) rf(ev); }; }   // 効果音を切ったら、紙の音をすべて止める
+H.recordFlap = () => {};   // ハーネスの紙の音は使わない（効果音はおもちゃの音に統一）
 H.setCameraController((time, dt, ctx) => {   // 最初の1コマだけ: 後処理（レンズ）への参照を受け取り、描画の直後に小窓を描くようつなぐ
   POST = ctx.post; view0 = ctx.view; fov0 = ctx.camera.fov; near0 = ctx.camera.near;
   const render = POST.render.bind(POST); POST.render = (t) => { render(t); drawInset(); };
