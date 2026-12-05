@@ -119,13 +119,19 @@ function decode(route, day) {
 }
 
 function setRoute() {
-  R = DATA[S.route]; trips = decode(R, S.day);
+  R = DATA[S.route];
+  // 土曜だけのダイヤがある路線（都電）は「平日／土曜／休日」、ほかは「平日／土休日」
+  const key = S.day === 'sa' && !R.sa ? 'hd' : S.day;
+  trips = decode(R, key);
+  $('days').replaceChildren(...(R.sa ? [['wd', '平日'], ['sa', '土曜'], ['hd', '休日']] : [['wd', '平日'], ['hd', '土休日']]).map(([d, label]) => {
+    const b = document.createElement('button'); b.dataset.d = d; b.textContent = label;
+    b.setAttribute('aria-pressed', d === key); return b;
+  }));
   dayStart = Math.min(...trips.map(t => t.t0)) - 600;
   dayEnd = Math.max(...trips.map(t => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd;
   S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route));
-  document.querySelectorAll('#days button').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === S.day));
   draw();
 }
 
@@ -294,11 +300,11 @@ function goNow() {
   if (t < 3 * 3600) t += 86400;
   const dp = fmt(new Date(now - 3 * 3600e3), { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
   const wk = v(dp, 'weekday'), ymd = `${v(dp, 'year')}-${v(dp, 'month')}-${v(dp, 'day')}`;
-  S.day = (wk === 'Sat' || wk === 'Sun' || HOLIDAYS.includes(ymd)) ? 'hd' : 'wd';
+  S.day = (wk === 'Sun' || HOLIDAYS.includes(ymd)) ? 'hd' : wk === 'Sat' ? 'sa' : 'wd';
   S.t = t; setRoute();
 }
 $('now').onclick = goNow;
-$('days').onclick = e => { const d = e.target.dataset.d; if (d) { S.day = d; setRoute(); } };
+$('days').onclick = e => { const d = e.target.dataset.d; if (d && !(d === 'hd' && S.day === 'sa' && !R.sa)) { S.day = d; setRoute(); } };
 addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('play').click(); } });
 new ResizeObserver(resize).observe(cv.parentElement);
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', draw);

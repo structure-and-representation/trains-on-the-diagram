@@ -35,7 +35,7 @@ for r in routes:
     km=[0]
     for a,b in zip(canon,canon[1:]): km.append(km[-1]+hav(stops[a],stops[b]))
     sv=sorted({trips[t]['service_id'] for t in tids})
-    days={'wd':'0','hd':'1' if '1' in sv else '3'}
+    days={'wd':'0','hd':'1'} if '1' in sv else {'wd':'0','sa':'2','hd':'3'}  # 都電は土曜と日曜・祝日が別ダイヤ
     hs=[]; o={'id':rid,'name':r['route_long_name'],'color':'#'+(r['route_color'] or DEF[rid]),
        'stops':[[stops[s]['stop_name'],round(k,3)] for s,k in zip(canon,km)],'hs':hs}
     fail=0
@@ -57,7 +57,7 @@ for r in routes:
                 a+= [pos[i]-pos[i-1],(rows[i][2]-rows[i-1][3])//30,(rows[i][3]-rows[i][2])//30]
             L.append(a)
         L.sort(key=lambda a:a[4]); o[key]=L
-    print(rid,o['name'],len(canon),'stops',round(km[-1],1),'km',len(o['wd']),len(o['hd']),'fail',fail,'express',sum(a[2] for a in o['wd']),file=sys.stderr)
+    print(rid,o['name'],len(canon),'stops',round(km[-1],1),'km',len(o['wd']),len(o.get('sa',[])),len(o['hd']),'fail',fail,'express',sum(a[2] for a in o['wd']),file=sys.stderr)
     out.append(o)
 with open(OUT,'w',encoding='utf-8') as f:
     f.write('[\n'+',\n'.join(json.dumps(o,ensure_ascii=False,separators=(',',':')) for o in out)+'\n]\n')
