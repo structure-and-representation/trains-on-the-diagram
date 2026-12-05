@@ -186,6 +186,7 @@ function boardsFor(rt) {
   const ch = Math.min(0.72, Math.max(0.56, rt.avg * 0.42)), w = ch * 1.55, xs = rt.r.stops.map((s) => rt.x(s[1]));
   let minGap = Infinity; for (let i = 1; i < xs.length; i++) minGap = Math.min(minGap, xs[i] - xs[i - 1]);
   const two = minGap < w * 1.12;   // 駅が詰まっている路線は、札を前後2列に振り分ける
+  rt.boardOff = rt.r.stops.map((_, i) => (two && i % 2 ? 2.4 : 0));
   rt.boards = rt.r.stops.map(([name], i) => {
     const n = [...name], ph = 0.5, band = 0.24, top = 0.16, Hh = ph + band + n.length * ch * 1.06 + top * 2, pw = w * 0.13;
     const pts = [[-pw, 0], [pw, 0], [pw, ph], [w / 2, ph], [w / 2, Hh], [-w / 2, Hh], [-w / 2, ph], [-pw, ph]];
@@ -203,7 +204,7 @@ function boardsFor(rt) {
         });
       });
     };
-    const z = BOARD_Z - (two && i % 2 ? 2.4 : 0);   // 画面の手前の端に固定する。紙の縦罫をたどると、糸の上の列車につながる
+    const z = BOARD_Z - rt.boardOff[i];   // 画面の手前の端に固定する。紙の縦罫をたどると、糸の上の列車につながる
     const h = H.popup(pts, paint, { x: xs[i], z, yaw: ((i * 37) % 7 - 3) * 0.012, res: 2.4, effects: 1, order: i * 0.2 });
     h.group.visible = false;
     return h;
@@ -234,13 +235,14 @@ function setRoute() {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === key); return b;
   }));
   for (const t of tiles) t.key = null;        // 紙を刷り直す
-  parkTrains(rt); jumpNext = true; showRoute(S.route, simTime);
+  deselect(); parkTrains(rt); jumpNext = true; showRoute(S.route, simTime);
 }
 H.onStep((time, dt) => {
   simTime = time;
   if (S.playing) { S.t += dt * S.speed; if (S.t > dayEnd) { S.t = dayStart; jumpNext = true; } }
   updateTiles(); updateTrains(jumpNext); jumpNext = false;
-  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (hiding[i].hs !== RT[shown].boards) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
+  followStep(time, dt);
+  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (hiding[i].hs !== RT[shown].boards && !(sel && sel.signs === hiding[i].hs)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
   if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
   if (running.length !== countN) { countN = running.length; $('count').firstElementChild.textContent = countN; }
@@ -293,6 +295,131 @@ canvas.addEventListener('pointermove', (e) => {   // 列車に近づけると、
   tip.style.display = 'block'; tip.style.left = best.sx + 'px'; tip.style.top = best.sy + 'px';
 });
 canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+const trainAt = (cx, cy, reach) => {
+  const r = canvas.getBoundingClientRect(); let best = null, bd = reach;
+  for (const q of running) {
+    q.s.h.group.getWorldPosition(_v); _v.y += 0.4; _v.project(H.camera);
+    if (_v.z > 1) continue;
+    const d = Math.hypot(r.left + (_v.x + 1) / 2 * r.width - cx, r.top + (1 - _v.y) / 2 * r.height - cy);
+    if (d < bd) { bd = d; best = q; }
+  }
+  return best;
+};
+let press = null;
+canvas.addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.clientY }; });
+canvas.addEventListener('pointerup', (e) => {            // 列車をクリックで選ぶ。何もないところをクリックで全体表示へ
+  if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) { press = null; return; }
+  press = null; const q = trainAt(e.clientX, e.clientY, 30);
+  if (q) select(q); else deselect();
+});
+
+// ---- 列車を選ぶ: その列車を中央に据えて追いかける見下ろし視点と、列車からの目線を同時に見せる -----------------
+// 主画面と小窓のどちらにどちらを映すかは、小窓をタップして入れ替える
+const ZOOM = 0.5, EYE_FOV = 58, RED = '#c2432c';
+let sel = null, mainEye = false, view0 = null, fov0 = FOV, near0 = 5, tz0 = 0;
+const cur = { x: 0, dist: DIST };                       // 追いかける見下ろし視点の、いまの中心と距離
+const insetCam = new THREE.PerspectiveCamera(EYE_FOV, 1.6, 0.2, 600), _sz = new THREE.Vector2(), _col = new THREE.Color();
+const pennant = (() => {                                // 選んだ列車の上に立つ、赤い紙の目印
+  const sh = new THREE.Shape(); sh.moveTo(-0.3, 0.5); sh.lineTo(0.3, 0.5); sh.lineTo(0, 0); sh.closePath();
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), paperMaterial({ color: RED, map: H.paper.map, side: THREE.DoubleSide }));
+  m.castShadow = true; m.visible = false; H.scene.add(m); return m;
+})();
+// 線路ぎわの駅名標: 列車の進む向きに正面を向けた横書きの札。列車を選んだときだけ立つ
+function signsFor(rt, right) {
+  const key = right ? 'signsR' : 'signsL';
+  if (rt[key]) return rt[key];
+  const ch = 0.44, ph = 0.75, bh = ch + 0.3;
+  rt[key] = rt.r.stops.map(([name], i) => {
+    const n = [...name], w = n.length * ch * 1.04 + 0.34, pw = 0.07, Hh = ph + bh;
+    const pts = [[-w / 2 + 0.2 - pw, 0], [-w / 2 + 0.2 + pw, 0], [-w / 2 + 0.2 + pw, ph], [w / 2 - 0.2 - pw, ph], [w / 2 - 0.2 - pw, 0], [w / 2 - 0.2 + pw, 0], [w / 2 - 0.2 + pw, ph],
+      [w / 2, ph], [w / 2, Hh], [-w / 2, Hh], [-w / 2, ph], [-w / 2 + 0.2 - pw, ph]];
+    const paint = (P) => {
+      P.fill('#6b5a48');
+      P.layer([[-w / 2, ph], [w / 2, ph], [w / 2, Hh], [-w / 2, Hh]], '#f4eddb', { depth: 0.4 });
+      P.layer([[-w / 2, ph], [w / 2, ph], [w / 2, ph + 0.1], [-w / 2, ph + 0.1]], rt.r.color, { depth: 0.2 });
+      P.draw((g) => {
+        const m = g.getTransform(); g.setTransform(1, 0, 0, 1, 0, 0);
+        g.fillStyle = 'rgba(46,34,26,0.92)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = `700 ${ch * m.a}px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif`;
+        n.forEach((c, j) => g.fillText(c, m.a * ((j - (n.length - 1) / 2) * ch * 1.04) + m.e, m.d * (ph + 0.1 + (bh - 0.1) / 2) + m.f));
+      });
+    };
+    // 奥の線路のさらに奥に、線路と直角に立てる（札の端が線路ぎわに来る）
+    const h = H.popup(pts, paint, { x: rt.x(rt.r.stops[i][1]), z: NOW_Z - (TRACK * rt.scale + 0.55 + w / 2), yaw: right ? -Math.PI / 2 : Math.PI / 2, res: 2.4, effects: 1, order: 0 });
+    h.group.visible = false; return h;
+  });
+  return rt[key];
+}
+function select(q) {
+  if (sel && sel.tr === q.tr) return;
+  deselect(true);
+  const rt = RT[S.route];
+  sel = { rt, slot: q.s, tr: q.tr, signs: signsFor(rt, q.tr.right) };
+  const x0 = q.s.h.group.position.x;
+  sel.signs.forEach((h, j) => { h.group.visible = true; h.reset(0); h.set(1, 0.15 + Math.min(1.2, Math.abs(h.group.position.x - x0) * 0.04)); });
+  $('insetName').textContent = q.tr.hs + ' 行き'; $('insetLabel').textContent = mainEye ? '追いかける見下ろし' : '列車からの目線';
+  $('inset').hidden = false; placeInset(); pennant.visible = true;
+  if (!H.cameraController) H.setCameraController(camStep);
+}
+function deselect(keep) {
+  if (!sel) return;
+  const signs = sel.signs; signs.forEach((h) => h.set(0, 0)); hiding.push({ at: simTime + 1.4, hs: signs });
+  sel = null; pennant.visible = false; $('inset').hidden = true;
+  if (!keep) mainEye = false;
+}
+const eyePose = (cam) => {                              // 先頭車の屋根の少し上から、進む向きを見る
+  const g = sel.slot.h.group, s = sel.rt.scale, sg = sel.tr.right ? 1 : -1;
+  cam.position.set(g.position.x + sg * (1.0 * s + 0.15), 0.66 * s + 0.5, g.position.z);
+  cam.lookAt(g.position.x + sg * 16, 0.15, g.position.z * 0.3);
+};
+const followPose = (cam, time) => {                     // 列車を中央に据えた見下ろし。全体表示と同じ角度のまま寄る
+  const p = (40 + Math.sin(time * 0.17) * 0.3) * Math.PI / 180, y = Math.sin(time * 0.21) * 0.5 * Math.PI / 180, tz = tz0 * cur.dist / DIST;
+  cam.position.set(cur.x + Math.sin(y) * Math.cos(p) * cur.dist, 0.5 + Math.sin(p) * cur.dist, tz + Math.cos(y) * Math.cos(p) * cur.dist);
+  cam.lookAt(cur.x, 0.5, tz);
+};
+function camStep(time, dt, ctx) {
+  const { camera, target, view } = ctx;
+  if (!view0) {   // 初回: ハーネスの描画の直後に小窓を描くよう、後処理の描画に続けて呼ぶ
+    view0 = view; fov0 = camera.fov; near0 = camera.near;
+    const post = ctx.post, render = post.render.bind(post); post.render = (t) => { render(t); drawInset(); };
+  }
+  const k = 1 - Math.exp(-dt * 3.5), wx = sel ? sel.slot.h.group.position.x : 0, wd = sel ? DIST * ZOOM : DIST;
+  cur.x += (wx - cur.x) * k; cur.dist += (wd - cur.dist) * k;
+  const eye = sel && mainEye, fov = eye ? EYE_FOV : fov0, near = eye ? 0.2 : near0;
+  if (camera.fov !== fov || camera.near !== near) { camera.fov = fov; camera.near = near; camera.updateProjectionMatrix(); }
+  if (eye) { eyePose(camera); const g = sel.slot.h.group; target.set(g.position.x + (sel.tr.right ? 7 : -7), 0.4, g.position.z); }
+  else { followPose(camera, time); target.set(cur.x, 0.5, tz0 * cur.dist / DIST); view.dist = cur.dist; }
+  if (!sel && Math.abs(cur.x) < 0.03 && Math.abs(cur.dist - DIST) < 0.05) {   // 全体表示に戻りきったら、ハーネスのカメラに返す
+    cur.x = 0; cur.dist = DIST; target.set(0, 0.5, tz0); view.dist = DIST; H.setCameraController(null);
+  }
+}
+function followStep(time) {
+  if (sel && sel.slot.trip !== sel.tr) deselect();      // 終点に着いて紙にたたまれたら、全体表示へ戻る
+  const rt = RT[S.route], f = cur.dist / DIST;
+  if (rt.boards) rt.boards.forEach((h, i) => { h.group.position.z = BOARD_Z * f - rt.boardOff[i]; });   // 寄っても駅名標が画面の手前の端に来るように
+  if (sel) { const g = sel.slot.h.group; pennant.position.set(g.position.x, 0.66 * sel.rt.scale + 0.3 + Math.sin(time * 2.2) * 0.04, g.position.z); }
+}
+function placeInset() {                                  // 小窓は、下の操作の札のすぐ上の右端
+  const el = $('inset'); el.style.bottom = (innerHeight - $('bottom').getBoundingClientRect().top + 10) + 'px';
+}
+addEventListener('resize', placeInset);
+function drawInset() {                                   // ハーネスの描画のあとに、同じキャンバスの小窓の範囲へもう一度描く（レンズ効果なし）
+  if (!sel) return;
+  const r = H.renderer, cr = canvas.getBoundingClientRect(), ir = $('insetView').getBoundingClientRect();
+  r.getSize(_sz); const kx = _sz.x / cr.width, ky = _sz.y / cr.height;
+  const x = (ir.left - cr.left) * kx, y = (cr.bottom - ir.bottom) * ky, w = ir.width * kx, h = ir.height * ky;
+  insetCam.aspect = w / h;
+  if (mainEye) { insetCam.fov = fov0; insetCam.near = near0; followPose(insetCam, simTime); } else { insetCam.fov = EYE_FOV; insetCam.near = 0.2; eyePose(insetCam); }
+  insetCam.updateProjectionMatrix();
+  const ac = r.autoClear, su = r.shadowMap.autoUpdate, a0 = r.getClearAlpha(); r.getClearColor(_col);
+  r.setRenderTarget(null); r.autoClear = false; r.shadowMap.autoUpdate = false;
+  r.setScissorTest(true); r.setViewport(x, y, w, h); r.setScissor(x, y, w, h);
+  r.setClearColor('#e9e4d6', 1); r.clear(true, true, true);
+  r.render(H.scene, insetCam);
+  r.setScissorTest(false); r.setViewport(0, 0, _sz.x, _sz.y); r.setClearColor(_col, a0); r.autoClear = ac; r.shadowMap.autoUpdate = su;
+}
+$('inset').addEventListener('click', (e) => { if (e.target.id !== 'insetBack') { mainEye = !mainEye; $('insetLabel').textContent = mainEye ? '追いかける見下ろし' : '列車からの目線'; } });
+$('insetBack').addEventListener('click', () => deselect());
 
 H.start();
 { // 糸を、上下の操作の札のあいだの上から42%に置く。駅名標は下の札のすぐ上に立てる（スマホの縦長画面でも隠れない）
@@ -300,9 +427,11 @@ H.start();
   const topB = $('top').getBoundingClientRect().bottom, botT = $('bottom').getBoundingClientRect().top, ndc = (y) => 1 - 2 * y / innerHeight;
   const zg = zAt(ndc(topB + 0.42 * (botT - topB))) ?? 0, zb = zAt(ndc(botT - 12)), zn = zAt(-1), zf = zAt(1);
   H.target.z -= zg;
+  tz0 = H.target.z;
   BOARD_Z = Math.max(5, (zb ?? 18 * K) - zg); FUT_MIN = (zn ?? 30 * K) - zg + 8; PAST_MIN = Math.min(90, zf == null ? 90 : zg - zf + 8);
 }
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
-window.__diagram = { S, set(o) { Object.assign(S, o); setRoute(); }, running: () => running.length };
+window.__diagram = { S, set(o) { Object.assign(S, o); setRoute(); }, running: () => running.length,
+  pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
