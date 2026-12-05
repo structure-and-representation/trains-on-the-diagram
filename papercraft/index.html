@@ -21,6 +21,7 @@
   h1 { font-size: 15px; margin: 0; letter-spacing: .06em; }
   h1 small { font-weight: 400; font-size: 12px; color: var(--sub); margin-left: .6em; }
   .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tabs[hidden] { display: none; }
   .tabs button { border: 1px solid var(--line); background: none; border-radius: 2px; padding: 2px 9px; font-size: 13px; cursor: pointer;
     display: flex; align-items: center; gap: 6px; }
   .tabs button i { width: 9px; height: 9px; display: inline-block; }
@@ -66,6 +67,7 @@
 <div class="sheet" id="top">
   <h1>走るダイヤグラム<small>紙工作版</small></h1>
   <div class="tabs" id="routes" role="group" aria-label="路線"></div>
+  <div class="tabs" id="layout" role="group" aria-label="並べ方" hidden><button data-m="rows" aria-pressed="true">並べる</button><button data-m="map" aria-pressed="false">地図</button></div>
   <div class="tabs" id="days" role="group" aria-label="ダイヤ"></div>
   <a id="flat" href="../">平面の図で見る</a>
 </div>
@@ -90,7 +92,7 @@
   <button id="now">いまの時刻へ</button>
   <span class="tabs" role="group" aria-label="音"><button id="sfx" aria-pressed="true">効果音</button></span>
   <span id="count">走行中 <b>–</b> 本</span>
-  <div id="credit">時刻表の紙が手前から奥へ流れ、赤い糸が「いま」。手前がこれから、奥が走り終えた時間です。糸の上の列車が、いま走っている列車です。列車をクリックすると、その列車を追いかけます。「全路線」では、6路線のいまを実距離の比率で並べます。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
+  <div id="credit">時刻表の紙が手前から奥へ流れ、赤い糸が「いま」。手前がこれから、奥が走り終えた時間です。糸の上の列車が、いま走っている列車です。列車をクリックすると、その列車を追いかけます。「全路線」では、6路線のいまを実距離の比率で並べるか、地図の形に置いて見られます（地図は駅と駅を直線で結んだものです）。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
 </div>
 <script type="module" src="./scene.js"></script>
 </body>

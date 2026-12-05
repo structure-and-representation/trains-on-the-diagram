@@ -37,7 +37,7 @@ for r in routes:
     sv=sorted({trips[t]['service_id'] for t in tids})
     days={'wd':'0','hd':'1'} if '1' in sv else {'wd':'0','sa':'2','hd':'3'}  # 都電は土曜と日曜・祝日が別ダイヤ
     hs=[]; o={'id':rid,'name':r['route_long_name'],'color':'#'+(r['route_color'] or DEF[rid]),
-       'stops':[[stops[s]['stop_name'],round(k,3)] for s,k in zip(canon,km)],'hs':hs}
+       'stops':[[stops[s]['stop_name'],round(k,3),round(float(stops[s]['stop_lat']),5),round(float(stops[s]['stop_lon']),5)] for s,k in zip(canon,km)],'hs':hs}   # 駅名, 起点からのkm, 緯度, 経度
     fail=0
     for key,sid in days.items():
         L=[]

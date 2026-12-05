@@ -22,7 +22,7 @@ import { createHarness } from './harness.js';
 const $ = (id) => document.getElementById(id);
 const DATA = await (await fetch('../data.json')).json();
 const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];   // GTFSのcalendar_dates
-const S = { all: false, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
+const S = { all: false, map: false, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
@@ -160,22 +160,24 @@ function takeSlot(rt) {
 let frameN = 0, running = [];
 function updateTrains(jump) {
   frameN++; running = [];
-  if (S.all) RT.forEach((rt, i) => runTrains(rt, jump, ALL.x, ALL.z[i], ALL.k(rt)));   // 全路線: 6本の糸の上に、実距離の比率で
-  else { const rt = RT[S.route]; runTrains(rt, jump, rt.x, NOW_Z, 1); }
+  const shrink = 1 - 0.3 * ALL.m;                      // 地図では路線が込み合うので、列車を少し小さくする
+  if (S.all) RT.forEach((rt, i) => runTrains(rt, jump, (km) => ALL.place(rt, i, km), ALL.k(rt) * shrink));   // 全路線: 並べた糸、または地図の上
+  else { const rt = RT[S.route]; runTrains(rt, jump, (km) => ({ x: rt.x(km), z: NOW_Z, dx: 1, dz: 0 }), 1); }
 }
-function runTrains(rt, jump, xOf, z0, k) {
+function runTrains(rt, jump, place, k) {   // place(km) は、その位置の座標と線路の向き（単位ベクトル）を返す
   const t = S.t;
   for (const tr of tripsOf(rt)) {
     if (t < tr.t0 || t > tr.t1) continue;
     let s = rt.slotOf.get(tr);
     if (!s) {   // 始発: 紙から起き上がる（時刻を飛ばしたときは、立った状態から）
       s = takeSlot(rt); s.trip = tr; s.closing = false; rt.slotOf.set(tr, s); s.h.group.visible = true;
-      if (jump) s.h.reset(1); else { s.h.reset(0); trainFold(s.h, true, xOf(tr.km[0])); }
+      if (jump) s.h.reset(1); else { s.h.reset(0); trainFold(s.h, true, place(tr.km[0]).x); }
     }
     let i = 0; while (i < tr.arr.length - 1 && tr.arr[i + 1] <= t) i++;
     let km = tr.km[i], stopped = true, next = i;
     if (t > tr.dep[i] && i < tr.arr.length - 1) { km += (tr.km[i + 1] - km) * (t - tr.dep[i]) / (tr.arr[i + 1] - tr.dep[i]); stopped = false; next = i + 1; }
-    const g = s.h.group; g.position.x = xOf(km); g.position.z = z0 + (tr.dir === 0 ? -TRACK : TRACK) * rt.scale * k; g.rotation.y = tr.right ? 0 : Math.PI; g.scale.setScalar(k);
+    const g = s.h.group, P = place(km), side = (tr.dir === 0 ? -TRACK : TRACK) * rt.scale * k;   // 上りと下りを、線路の向きに直角にずらす
+    g.position.x = P.x - P.dz * side; g.position.z = P.z + P.dx * side; g.rotation.y = Math.atan2(-P.dz, P.dx) + (tr.right ? 0 : Math.PI); g.scale.setScalar(k);
     s.seen = frameN; running.push({ s, tr, stopped, next, rt });
   }
   for (const s of rt.slots) {
@@ -230,43 +232,111 @@ function showRoute(i, now) {
   shown = i;
 }
 
-// ---- 全路線のいま: 時間の軸を外し、6路線の「いま」の糸だけを奥行きに並べる。横は実距離の比率 ----------------
+// ---- 全路線のいま: 時間の軸を外し、6路線の「いま」だけを見せる。並べ方は2通りで、変形して行き来する --------------
+//   並べる: 6本の糸を奥行きに並べる。横は実距離の比率      地図: 駅を緯度経度の位置に置く。駅と駅は直線で結ぶ
 const KM_MAX = Math.max(...RT.map((rt) => rt.r.stops[rt.r.stops.length - 1][1]));
-const ALL = { x: (km) => X0 + SPAN * km / KM_MAX, z: [], k: (rt) => (rt.r.id === '6' ? 0.42 : 0.66) / rt.scale, group: null };
+const ALL = { x: (km) => X0 + SPAN * km / KM_MAX, z: [], k: (rt) => (rt.r.id === '6' ? 0.42 : 0.66) / rt.scale, group: null, m: 0, pts: [],
+  place(rt, i, km) {                                    // 路線の起点からkmの位置と、そこでの線路の向き
+    const st = rt.r.stops, P = ALL.pts[i]; let j = 0; while (j < st.length - 2 && st[j + 1][1] <= km) j++;
+    const a = P[j], b = P[j + 1], f = (km - st[j][1]) / (st[j + 1][1] - st[j][1] || 1), dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1;
+    return { x: a.x + dx * f, z: a.z + dz * f, dx: dx / L, dz: dz / L };
+  } };
 let POST = null, pending = null, switching = false;
 function buildAll() {
   if (ALL.group) return;
   const zFar = -0.55 * BOARD_Z, zNear = BOARD_Z - 4, gap = (zNear - zFar) / (RT.length - 1), d0 = zFar - 6, d1 = zNear + 5, p = 28;
   ALL.z = RT.map((_, i) => zFar + i * gap);
-  const c = document.createElement('canvas'); c.width = TILE_W * p; c.height = Math.round((d1 - d0) * p);
-  const g = c.getContext('2d'), X = (x) => (x + TILE_W / 2) * p, Y = (z) => (z - d0) * p, sans = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif';
-  g.fillStyle = SHEET; g.fillRect(0, 0, c.width, c.height); g.textBaseline = 'middle';
-  RT.forEach((rt, i) => {
+  ALL.row = RT.map((rt, i) => rt.r.stops.map((s) => ({ x: ALL.x(s[1]), z: ALL.z[i] })));
+  // 地図: 緯度経度を平面に直し、紙に収まる縮尺で置く。北が奥
+  const all = RT.flatMap((rt) => rt.r.stops), lat0 = (Math.min(...all.map((s) => s[2])) + Math.max(...all.map((s) => s[2]))) / 2, lon0 = (Math.min(...all.map((s) => s[3])) + Math.max(...all.map((s) => s[3]))) / 2;
+  const kx = 111.32 * Math.cos(lat0 * Math.PI / 180), ky = 110.57, wKm = (Math.max(...all.map((s) => s[3])) - Math.min(...all.map((s) => s[3]))) * kx, hKm = (Math.max(...all.map((s) => s[2])) - Math.min(...all.map((s) => s[2]))) * ky;
+  const sc = Math.min((SPAN - 4) / wKm, (zNear - zFar + 4) / hKm), zc = (zFar + zNear) / 2;
+  ALL.map = RT.map((rt) => rt.r.stops.map((s) => ({ x: (s[3] - lon0) * kx * sc, z: zc - (s[2] - lat0) * ky * sc })));
+  ALL.pts = ALL.row.map((r) => r.map((q) => ({ ...q })));
+  const sans = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif', Wp = TILE_W * p, Hp = Math.round((d1 - d0) * p), X = (x) => (x + TILE_W / 2) * p, Y = (z) => (z - d0) * p;
+  const sheetOf = (draw) => {
+    const c = document.createElement('canvas'); c.width = Wp; c.height = Hp; const g = c.getContext('2d');
+    g.fillStyle = SHEET; g.fillRect(0, 0, Wp, Hp); g.textBaseline = 'middle'; draw(g);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = g.createPattern(H.paper.sheet, 'repeat'); g.fillRect(0, 0, Wp, Hp);
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = H.renderer.capabilities.getMaxAnisotropy();
+    const mat = paperMaterial({ map: tex, normalMap: H.paper.normalMap.clone(), normalScale: 0.9 });
+    mat.normalMap.repeat.set(TILE_W / 5, (d1 - d0) / 5); mat.normalMap.needsUpdate = true;
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(TILE_W, d1 - d0), mat);
+    m.rotation.x = -Math.PI / 2; m.position.set(0, 0.03, (d0 + d1) / 2); m.receiveShadow = true; return m;
+  };
+  ALL.plain = sheetOf(() => {});                       // 変形の途中に見せる、何も刷っていない紙
+  ALL.rowSheet = sheetOf((g) => RT.forEach((rt, i) => {
     const z = ALL.z[i], st = rt.r.stops, total = st[st.length - 1][1], name = rt.r.name.replace(/（.*/, '');
-    g.strokeStyle = 'rgba(58,44,34,0.34)'; g.lineWidth = 0.07 * p; g.beginPath();           // 駅の位置
-    for (const [, km] of st) { g.moveTo(X(ALL.x(km)), Y(z - 1.0)); g.lineTo(X(ALL.x(km)), Y(z + 1.0)); } g.stroke();
     g.textAlign = 'left'; g.fillStyle = rt.ink; g.font = `700 ${1.5 * p}px ${sans}`; g.fillText(name, X(X0), Y(z - 2.5));
     const nw = g.measureText(name).width;
     g.fillStyle = 'rgba(58,44,34,0.7)'; g.font = `600 ${0.95 * p}px ${sans}`; g.fillText(`${total.toFixed(1)} km・${st.length}駅`, X(X0) + nw + 0.8 * p, Y(z - 2.4));
     g.fillText(st[0][0], X(X0), Y(z + 2.0)); g.textAlign = 'right'; g.fillText(st[st.length - 1][0], X(ALL.x(total)), Y(z + 2.0));   // 両端の駅
+  }));
+  ALL.mapSheet = sheetOf((g) => {                       // 地図の紙: 路線名、両端の駅、乗換駅（同じ駅名が2路線以上にある駅）。重なる名前は刷らない
+    const placed = [], count = new Map(); for (const rt of RT) for (const n of new Set(rt.r.stops.map((s) => s[0]))) count.set(n, (count.get(n) || 0) + 1);
+    const put = (text, q, font, color, off) => {
+      g.font = font; const w = g.measureText(text).width, h = parseFloat(font.match(/([\d.]+)px/)[1]) * 1.15, cx = X(q.x), cy = Y(q.z);
+      const o = off * p;                                // 駅の印の右、左、手前、奥の順に、空いている場所を探す（単位は画素）
+      for (const [ax, ay, al] of [[o, 0, 'left'], [-o, 0, 'right'], [0, o + h * 0.55, 'center'], [0, -o - h * 0.55, 'center']]) {
+        const x0 = cx + ax - (al === 'right' ? w : al === 'center' ? w / 2 : 0), y0 = cy + ay - h / 2, r = [x0 - 3, y0 - 2, x0 + w + 3, y0 + h + 2];
+        if (r[0] < 0 || r[2] > Wp || r[1] < 0 || r[3] > Hp || placed.some((o) => r[0] < o[2] && r[2] > o[0] && r[1] < o[3] && r[3] > o[1])) continue;
+        placed.push(r); g.fillStyle = color; g.textAlign = 'left'; g.fillText(text, x0, y0 + h / 2); return true;
+      }
+      return false;
+    };
+    for (const row of ALL.map) for (const q of row) placed.push([X(q.x) - 0.3 * p, Y(q.z) - 0.3 * p, X(q.x) + 0.3 * p, Y(q.z) + 0.3 * p]);   // 駅の印の上には刷らない
+    RT.forEach((rt, i) => {                             // 路線名は、路線網の中心から遠いほうの端に
+      const M = ALL.map[i], a = M[0], b = M[M.length - 1], far = Math.hypot(a.x, a.z - zc) > Math.hypot(b.x, b.z - zc) ? a : b;
+      const near = far === a ? b : a, nm = rt.r.name.replace(/（.*/, ''), f = `700 ${1.25 * p}px ${sans}`;
+      put(nm, far, f, rt.ink, 1.5) || put(nm, far, f, rt.ink, 3.2) || put(nm, near, f, rt.ink, 1.5) || put(nm, near, f, rt.ink, 3.2);   // 空いていなければ、少し離すか、反対の端に
+    });
+    const done = new Set(), small = `600 ${0.85 * p}px ${sans}`, name = (n, q) => { if (!done.has(n) && put(n, q, small, 'rgba(58,44,34,0.78)', 0.45)) done.add(n); };
+    RT.forEach((rt, i) => { const st = rt.r.stops, M = ALL.map[i]; name(st[0][0], M[0]); name(st[st.length - 1][0], M[M.length - 1]); });
+    RT.forEach((rt, i) => rt.r.stops.forEach((s, j) => { if (count.get(s[0]) > 1) name(s[0], ALL.map[i][j]); }));
+    // 方位と縮尺
+    const bx = X(X0 + SPAN - 2), by = Y(zNear + 2.6); g.strokeStyle = g.fillStyle = 'rgba(58,44,34,0.75)'; g.lineWidth = 0.09 * p;
+    g.beginPath(); g.moveTo(bx - 5 * sc * p, by); g.lineTo(bx, by); g.moveTo(bx - 5 * sc * p, by - 0.3 * p); g.lineTo(bx - 5 * sc * p, by + 0.3 * p); g.moveTo(bx, by - 0.3 * p); g.lineTo(bx, by + 0.3 * p); g.stroke();
+    g.font = small; g.textAlign = 'center'; g.fillText('5 km', bx - 2.5 * sc * p, by - 0.9 * p);
+    const nx = X(X0 + SPAN - 1), ny = Y(zFar - 3.2); g.beginPath(); g.moveTo(nx, ny - 1.0 * p); g.lineTo(nx - 0.45 * p, ny + 0.3 * p); g.lineTo(nx + 0.45 * p, ny + 0.3 * p); g.closePath(); g.fill(); g.fillText('北', nx, ny + 1.1 * p);
   });
-  g.globalCompositeOperation = 'multiply'; g.fillStyle = g.createPattern(H.paper.sheet, 'repeat'); g.fillRect(0, 0, c.width, c.height);
-  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = H.renderer.capabilities.getMaxAnisotropy();
-  const mat = paperMaterial({ map: tex, normalMap: H.paper.normalMap.clone(), normalScale: 0.9 });
-  mat.normalMap.repeat.set(TILE_W / 5, (d1 - d0) / 5); mat.normalMap.needsUpdate = true;
-  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(TILE_W, d1 - d0), mat);
-  sheet.rotation.x = -Math.PI / 2; sheet.position.set(0, 0.03, (d0 + d1) / 2); sheet.receiveShadow = true;
-  ALL.group = new THREE.Group(); ALL.group.add(sheet);
-  RT.forEach((rt, i) => {
-    const len = SPAN * rt.r.stops[rt.r.stops.length - 1][1] / KM_MAX + 1.2;
-    const th = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.13), nowThread.material);
-    th.position.set(X0 + len / 2 - 0.6, 0.075, ALL.z[i]); th.receiveShadow = true; ALL.group.add(th);
-  });
+  ALL.group = new THREE.Group(); ALL.group.add(ALL.plain, ALL.rowSheet, ALL.mapSheet);
+  // 糸は駅と駅のあいだを1本ずつ。並べたときは赤い糸、地図では路線の色になる
+  const segGeo = new THREE.BoxGeometry(1, 0.05, 0.13), dotGeo = new THREE.CircleGeometry(0.19, 14), dotMat = paperMaterial({ color: INK, map: H.paper.map });
+  ALL.mat = RT.map(() => paperMaterial({ color: '#c2432c', map: H.paper.map }));
+  ALL.seg = RT.map((rt, i) => rt.r.stops.slice(1).map(() => { const m = new THREE.Mesh(segGeo, ALL.mat[i]); m.receiveShadow = true; ALL.group.add(m); return m; }));
+  ALL.dot = RT.map((rt) => rt.r.stops.map(() => { const m = new THREE.Mesh(dotGeo, dotMat); m.rotation.x = -Math.PI / 2; ALL.group.add(m); return m; }));
   ALL.group.visible = false; H.scene.add(ALL.group);
+  ALL.m = S.map ? 1 : 0; applyMorph();
+}
+const _red = new THREE.Color('#c2432c'), _rc = new THREE.Color();
+function applyMorph() {                                 // m: 0 = 並べる、1 = 地図。駅を2つの位置のあいだで動かし、糸と駅の印を合わせる
+  const m = ALL.m, e = m * m * (3 - 2 * m);
+  RT.forEach((rt, i) => {
+    const P = ALL.pts[i], A = ALL.row[i], B = ALL.map[i];
+    for (let j = 0; j < P.length; j++) { P[j].x = A[j].x + (B[j].x - A[j].x) * e; P[j].z = A[j].z + (B[j].z - A[j].z) * e; ALL.dot[i][j].position.set(P[j].x, 0.105, P[j].z); }
+    for (let j = 0; j < P.length - 1; j++) {
+      const a = P[j], b = P[j + 1], s = ALL.seg[i][j], dx = b.x - a.x, dz = b.z - a.z;
+      s.position.set((a.x + b.x) / 2, 0.075, (a.z + b.z) / 2); s.scale.x = Math.hypot(dx, dz) + 0.1; s.rotation.y = Math.atan2(-dz, dx);
+    }
+    ALL.mat[i].color.copy(_red).lerp(_rc.set(rt.r.color), e);
+  });
+  ALL.rowSheet.visible = m < 0.005; ALL.mapSheet.visible = m > 0.995; ALL.plain.visible = !ALL.rowSheet.visible && !ALL.mapSheet.visible;
+}
+function morphStep(dt) {
+  if (!ALL.group || !ALL.group.visible) return;
+  const to = S.map ? 1 : 0; if (ALL.m === to) return;
+  const d = dt / 1.4; ALL.m = to > ALL.m ? Math.min(to, ALL.m + d) : Math.max(to, ALL.m - d);   // 1.4秒かけて変形する
+  applyMorph();
+}
+function setLayout(map) {                               // 「並べる／地図」の切り替え
+  S.map = map; writeHash(); document.querySelectorAll('#layout button').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.m === 'map') === S.map));
+  if (ALL.group && ALL.group.visible && ALL.m !== (map ? 1 : 0)) toyRun(map ? [72, 79, 76, 84] : [84, 76, 79, 72], 0.1, 0.08);
 }
 function setAll() {
   buildAll(); deselect(); writeHash();
+  $('layout').hidden = false; setLayout(S.map);
   const open = () => {                                  // 全路線の紙を出し、列車を紙から起こす
+    ALL.m = S.map ? 1 : 0; applyMorph();
     parkAll(); strip.visible = false; nowThread.visible = false; ALL.group.visible = true; switching = false;
     toyRun([72, 76, 79, 84, 88], 0.07); lastToy = performance.now() + 500;
     if (POST) POST.o.farGain = 0.2;                     // 奥の糸もぼかさない
@@ -276,7 +346,7 @@ function setAll() {
     for (const q of old.slots) if (q.trip) { q.h.onStart = null; q.h.set(0, 0); }
     const wait = old.boards.length * 0.012 + 0.8;   // 最後の札がたたみ終わるまで（実測で約0.6秒）に少し余裕をみる
     hiding.push({ at: simTime + wait, hs: old.boards }); shown = -1; switching = true; pending = { at: simTime + wait, fn: open };
-  } else if (!pending) open();
+  } else if (!pending && !ALL.group.visible) open();
   const all = RT.map(tripsOf).flat();
   dayStart = Math.min(...all.map((t) => t.t0)) - 600; dayEnd = Math.max(...all.map((t) => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
@@ -290,10 +360,10 @@ function setAll() {
 const refresh = () => (S.all ? setAll() : setRoute());
 // 選んでいる路線をURLに反映する（#all, #shinjuku など）。URLを開いたとき・書き換えたときは、その路線を表示する
 const SLUGS = ['asakusa', 'mita', 'shinjuku', 'oedo', 'nippori-toneri', 'sakura-tram'];
-const slugNow = () => (S.all ? 'all' : SLUGS[S.route]);
+const slugNow = () => (S.all ? (S.map ? 'map' : 'all') : SLUGS[S.route]);
 function readHash() {
   const h = location.hash.slice(1); if (h === slugNow()) return false;
-  if (h === 'all') { S.all = true; return true; }
+  if (h === 'all' || h === 'map') { S.all = true; S.map = h === 'map'; return true; }
   const i = SLUGS.indexOf(h); if (i < 0) return false;
   S.all = false; S.route = i; return true;
 }
@@ -327,6 +397,7 @@ function noticeCard(rt, kind) {
 function updateNotices() {
   const count = new Map(); for (const q of running) count.set(q.rt, (count.get(q.rt) || 0) + 1);
   RT.forEach((rt, i) => {
+    if (rt.noteKind && S.all && ALL.pts.length) { const P = ALL.place(rt, i, rt.r.stops[rt.r.stops.length - 1][1] / 2), g = rt['note_' + rt.noteKind].group; g.position.x = P.x; g.position.z = P.z - 0.5; }
     let want = null;
     if (!switching && (S.all ? ALL.group && ALL.group.visible : i === S.route) && !count.get(rt)) {
       const [first, last] = rangeOf(rt); want = S.t < first ? 'pre' : S.t > last ? 'post' : null;
@@ -335,8 +406,8 @@ function updateNotices() {
     if (rt.noteKind) { const h = rt['note_' + rt.noteKind]; h.set(0, 0); hiding.push({ at: simTime + 1.2, hs: [h], note: rt, kind: rt.noteKind }); }
     rt.noteKind = want;
     if (want) {
-      const h = noticeCard(rt, want), len = SPAN * rt.r.stops[rt.r.stops.length - 1][1] / KM_MAX;
-      h.group.position.x = S.all ? X0 + len / 2 : 0; h.group.position.z = (S.all ? ALL.z[i] : NOW_Z) - 0.5;
+      const h = noticeCard(rt, want), P = S.all ? ALL.place(rt, i, rt.r.stops[rt.r.stops.length - 1][1] / 2) : { x: 0, z: NOW_Z };
+      h.group.position.x = P.x; h.group.position.z = P.z - 0.5;
       h.group.visible = true; h.reset(0); h.set(1, 0.25);
     }
   });
@@ -394,7 +465,7 @@ function setRoute() {
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
   $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
-  pending = null; switching = false;
+  pending = null; switching = false; $('layout').hidden = true;
   if (ALL.group) ALL.group.visible = false;
   strip.visible = true; nowThread.visible = true; if (POST) POST.o.farGain = 1.25;
   document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route + 1));
@@ -411,7 +482,7 @@ H.onStep((time, dt) => {
   if (pending && time >= pending.at) { const fn = pending.fn; pending = null; fn(); }
   updateTiles();
   if (switching) running = []; else { updateTrains(jumpNext); jumpNext = false; }
-  updateNotices(); followStep(time, dt);
+  morphStep(dt); updateNotices(); followStep(time, dt);
   for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs) && !(hiding[i].note && hiding[i].note.noteKind === hiding[i].kind)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
   if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
@@ -440,6 +511,7 @@ DATA.forEach((r, i) => {
   b.onclick = () => { if (S.all || S.route !== i) { S.all = false; S.route = i; setRoute(); } };
   $('routes').append(b);
 });
+$('layout').onclick = (e) => { const m = e.target.dataset.m; if (m) setLayout(m === 'map'); };
 $('days').onclick = (e) => { const d = e.target.dataset.d; if (d && (S.all || !(d === 'hd' && S.day === 'sa' && !RT[S.route].r.sa))) { S.day = d; refresh(); } };
 $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
 if (!S.playing) $('play').textContent = '再生';
