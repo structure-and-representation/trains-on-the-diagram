@@ -13,13 +13,11 @@
 // MOTION   列車と駅名標は折り目を軸に起き上がる。紙は等速で流れる
 // SOUND    効果音はおもちゃの音。列車が起き上がるときに高い「ポン」、たたまれるときに低い「コト」。
 //          音の高さは路線上の位置（左が低く右が高い、ハ長調の五音音階）。紙の音は使わない。
-//          音楽は書いた譜面をフェルトピアノで（ハ長調、63bpm、16小節）。音楽は切り替え式で、初期は切
 // BANNED   つや、黒い影、紙の外の机や空
 import * as THREE from 'three';
 import * as P2 from 'papercraft/lib/paperkit-2d.js';
 import { prismFold, paperMaterial } from 'papercraft/lib/paperkit-3d.js';
 import { createHarness } from './harness.js';
-import { FeltPianoPlayer } from 'papercraft/lib/paper-music.js';
 
 const $ = (id) => document.getElementById(id);
 const DATA = await (await fetch('../data.json')).json();
@@ -267,7 +265,7 @@ function buildAll() {
   ALL.group.visible = false; H.scene.add(ALL.group);
 }
 function setAll() {
-  buildAll(); deselect();
+  buildAll(); deselect(); writeHash();
   const open = () => {                                  // 全路線の紙を出し、列車を紙から起こす
     parkAll(); strip.visible = false; nowThread.visible = false; ALL.group.visible = true; switching = false;
     toyRun([72, 76, 79, 84, 88], 0.07); lastToy = performance.now() + 500;
@@ -290,6 +288,20 @@ function setAll() {
   }));
 }
 const refresh = () => (S.all ? setAll() : setRoute());
+// 選んでいる路線をURLに反映する（#all, #shinjuku など）。URLを開いたとき・書き換えたときは、その路線を表示する
+const SLUGS = ['asakusa', 'mita', 'shinjuku', 'oedo', 'nippori-toneri', 'sakura-tram'];
+const slugNow = () => (S.all ? 'all' : SLUGS[S.route]);
+function readHash() {
+  const h = location.hash.slice(1); if (h === slugNow()) return false;
+  if (h === 'all') { S.all = true; return true; }
+  const i = SLUGS.indexOf(h); if (i < 0) return false;
+  S.all = false; S.route = i; return true;
+}
+function writeHash() {
+  if (location.hash.slice(1) !== slugNow()) history.replaceState(null, '', '#' + slugNow());
+  $('flat').href = '../' + (S.all ? '' : '#' + SLUGS[S.route]);   // 平面版へのリンクも、同じ路線で開く
+}
+addEventListener('hashchange', () => { if (readHash()) refresh(); });
 
 // ---- 列車が1本も走っていない路線に立つ札: 「始発前」「本日の運行は終了」 ---------------------------------------
 function rangeOf(rt) {
@@ -332,9 +344,8 @@ function updateNotices() {
 
 // ---- 音 ---------------------------------------------------------------------------------------------------------
 // 効果音: おもちゃをさわっているような、短くてかわいい音。動き続ける世界が鳴り続けないよう、間をあけて鳴らす
-// 音楽: 書いた譜面をフェルトピアノで弾く。左手は分散和音、右手は1小節に1〜3音
-const SND = { sfx: true, bgm: false };
-try { const v = JSON.parse(localStorage.getItem('totd-sound') || '{}'); if (typeof v.sfx === 'boolean') SND.sfx = v.sfx; if (typeof v.bgm === 'boolean') SND.bgm = v.bgm; } catch { /* 保存できない環境では既定のまま */ }
+const SND = { sfx: true };
+try { const v = JSON.parse(localStorage.getItem('totd-sound') || '{}'); if (typeof v.sfx === 'boolean') SND.sfx = v.sfx; } catch { /* 保存できない環境では既定のまま */ }
 const saveSnd = () => { try { localStorage.setItem('totd-sound', JSON.stringify(SND)); } catch { /* 同上 */ } };
 // おもちゃの音: 木琴のおもちゃを軽くたたいたような、短い正弦波の「ポン」。倍音をひとつ重ねて、すぐに消える
 let toy = null, lastToy = -1e9;
@@ -362,29 +373,14 @@ function trainFold(h, open, x) {                        // 列車の起き上が
   const k = Math.max(0, Math.min(4, Math.floor((x - X0) / SPAN * 5)));
   toyNote((open ? 84 : 72) + PENTA[k], { vel: open ? 0.16 : 0.1, dur: open ? 0.34 : 0.22, pan: (x / SPAN) * 0.8 });
 }
-const SCORE = (() => {
-  const chords = [[36, 43, 52, 55], [35, 43, 50, 55], [33, 40, 48, 52], [29, 41, 45, 52], [38, 45, 48, 53], [31, 43, 47, 50], [40, 47, 50, 55], [33, 40, 48, 52],
-    [29, 41, 45, 48], [40, 43, 48, 55], [38, 45, 48, 53], [31, 43, 48, 50], [36, 43, 52, 55], [33, 43, 48, 52], [29, 41, 45, 52], [31, 38, 47, 50]];
-  const tune = [[[0, 64], [2, 67]], [[0, 62], [3, 59]], [[0, 60], [2, 64]], [[1, 57], [3, 60]], [[0, 65], [2, 62]], [[0, 59], [2.5, 62]], [[0, 64], [2, 59]], [[0, 60]],
-    [[0, 60], [2, 65]], [[0, 64], [3, 67]], [[0, 65], [1.5, 62], [3, 60]], [[0, 62], [2, 59]], [[0, 64], [2, 67]], [[0, 69], [2, 64]], [[0, 65], [2, 60]], [[0, 62], [2, 59]]];
-  const bars = chords.map((c, i) => ({ beats: 4,
-    bass: [[0, c[0], 0.3], [0.5, c[1], 0.16], [1, c[2], 0.17], [1.5, c[3], 0.16], [2.5, c[2], 0.15], [3.5, c[1], 0.15]],
-    melody: tune[i].map(([b, m], j) => [b, m, 0.24 * (j ? 0.78 : 1)]) }));
-  return { bpm: 63, bars, gain: 0.5, wet: 0.36, reverbDuration: 3 };
-})();
-const music = new FeltPianoPlayer(SCORE);
-function setBgm(on) { SND.bgm = on; $('bgm').setAttribute('aria-pressed', on); saveSnd(); if (on) { music.unlock(); music.start(); } else music.stop(); }
 function setSfx(on) { SND.sfx = on; $('sfx').setAttribute('aria-pressed', on); saveSnd(); }
 $('sfx').onclick = () => setSfx(!SND.sfx);
-$('bgm').onclick = () => setBgm(!SND.bgm);
-$('sfx').setAttribute('aria-pressed', SND.sfx); $('bgm').setAttribute('aria-pressed', SND.bgm);
+$('sfx').setAttribute('aria-pressed', SND.sfx);
 addEventListener('keydown', toyUnlock, { once: true });
-addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.metaKey && !e.ctrlKey && e.target.tagName !== 'INPUT') setBgm(!SND.bgm); });
 { // 音は最初の操作のあとでしか鳴らせない。どこを押しても、最初の操作で音の準備をする
   const first = (e) => {
     removeEventListener('pointerdown', first, true);
     toyUnlock();
-    if (SND.bgm && !music.running) { music.unlock(); music.start(); }   // 前回「音楽 入」で閉じた場合
   };
   addEventListener('pointerdown', first, true);
 }
@@ -392,6 +388,7 @@ addEventListener('keydown', (e) => { if (e.code === 'KeyM' && !e.metaKey && !e.c
 // ---- 進行 -------------------------------------------------------------------------------------------------------
 let jumpNext = true, clockText = '', countN = -1, simTime = 0;
 function setRoute() {
+  writeHash();
   const rt = RT[S.route], trips = tripsNow();
   dayStart = Math.min(...trips.map((t) => t.t0)) - 600; dayEnd = Math.max(...trips.map((t) => t.t1)) + 600;
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
@@ -609,8 +606,9 @@ H.setCameraController((time, dt, ctx) => {   // 最初の1コマだけ: 後処�
   tz0 = H.target.z;
   BOARD_Z = Math.max(5, (zb ?? 18 * K) - zg); FUT_MIN = (zn ?? 30 * K) - zg + 8; PAST_MIN = Math.min(90, zf == null ? 90 : zg - zf + 8);
 }
+readHash();
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
 window.__diagram = { S, RT, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
-  SND, music, pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
+  SND, pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
