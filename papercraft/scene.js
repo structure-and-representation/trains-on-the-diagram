@@ -8,7 +8,7 @@
 // PALETTE  紙 #e8e6dd, 地 #dfddd3（レンズの色調整で暖かく寄るぶん、やや青く灰色に書いている）, 墨 #3a2c22, 罫 墨の14〜50%, スジ 路線色を墨へ15%寄せた色,
 //          車体 #f4eddc, 窓 #39414f, 屋根 #8a8474, 駅名標の柱 #6b5a48, 糸 #c2432c, 影 琥珀 #a0602c
 // LIGHT    昼。キーは左奥から（ハーネスの既定）
-// LENS     fov 26, 俯角 50, 糸は画面の中央よりやや上。ピントは糸から手前（これから）に合わせ、奥（過去）は強くぼかす
+// LENS     fov 26, 俯角 40, 糸は画面の中央よりやや上。ピントは糸から手前（これから）に合わせ、奥（過去）は強くぼかす
 // GROUND   時刻表の紙そのもの。10分ごとの罫、20分ごとの折り目
 // MOTION   列車と駅名標は折り目を軸に起き上がる。紙は等速で流れる
 // SOUND    路線を切り替えて駅名標が立つときだけ、紙の音
@@ -25,7 +25,7 @@ const S = { route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
-const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 8;   // 時刻表の紙は20分ごとの蛇腹
+const TILE_MIN = 20, TILE_W = 84, TILE_PPU = 32, POOL = 10;   // 時刻表の紙は20分ごとの蛇腹
 const INK = '#3a2c22', SHEET = '#e8e6dd', NOW_Z = 0, TRACK = 0.62;
 const aspect = innerWidth / innerHeight, FOV = 26;
 const DIST = Math.min(180, Math.max(84, (SPAN + 22) / (2 * Math.tan(FOV * Math.PI / 360) * Math.max(1, aspect))));   // 路線の全長が画面に入る距離（レンズは短辺基準）
@@ -33,7 +33,7 @@ const K = DIST / 66;
 
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
-  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, 3.5 * K],
+  view: { pitch: 40, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, 3.5 * K],
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
   lens: { focusBand: 0.36, ramp: 0.55, maxBlur: 22, nearGain: 0.15, farGain: 1.25,   // 糸から手前はくっきり。奥（過去）は糸を離れるほど少しずつぼけ、やがて読めなくなる
     haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
@@ -111,7 +111,7 @@ function printTile(tile, idx) {
   tile.tex.needsUpdate = true;
 }
 function updateTiles() {
-  const lo = Math.floor((S.t - 42 * 60 * K) / (TILE_MIN * 60)), hi = Math.floor((S.t + 30 * 60 * K) / (TILE_MIN * 60)), want = new Map();
+  const lo = Math.floor((S.t - 64 * 60 * K) / (TILE_MIN * 60)), hi = Math.floor((S.t + 30 * 60 * K) / (TILE_MIN * 60)), want = new Map();
   for (let i = lo; i <= hi && want.size < POOL; i++) want.set(`${S.route}|${dayKey()}|${i}`, i);
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
