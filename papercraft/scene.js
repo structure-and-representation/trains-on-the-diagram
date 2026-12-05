@@ -21,7 +21,7 @@ import { createHarness } from './harness.js';
 const $ = (id) => document.getElementById(id);
 const DATA = await (await fetch('../data.json')).json();
 const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];   // GTFSのcalendar_dates
-const S = { route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
+const S = { all: false, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
@@ -63,7 +63,8 @@ const RT = DATA.map((r) => {
     scale: Math.min(1.25, Math.max(0.8, avg / 2.2)) };
 });
 const dayKey = () => (S.day === 'sa' && !RT[S.route].r.sa ? 'hd' : S.day);
-const tripsNow = () => { const rt = RT[S.route], k = dayKey(); return rt.trips[k] || (rt.trips[k] = decode(rt.r, k)); };
+const tripsOf = (rt) => { const k = S.day === 'sa' && !rt.r.sa ? 'hd' : S.day; return rt.trips[k] || (rt.trips[k] = decode(rt.r, k)); };
+const tripsNow = () => tripsOf(RT[S.route]);
 let dayStart = 0, dayEnd = 86400;
 
 // ---- 時刻表の紙: 20分ごとの紙を必要な分だけ刷り、時間に合わせて手前へ送る ---------------------------------
@@ -111,6 +112,7 @@ function printTile(tile, idx) {
   tile.tex.needsUpdate = true;
 }
 function updateTiles() {
+  if (S.all) return;
   const lo = Math.floor((S.t - PAST_MIN * 60) / (TILE_MIN * 60)), hi = Math.floor((S.t + FUT_MIN * 60) / (TILE_MIN * 60)), want = new Map();
   for (let i = hi; i >= lo && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|${i}`, i);   // 手前（これから）を優先して刷る
   const free = tiles.filter((t) => !want.has(t.key));
@@ -121,8 +123,8 @@ function updateTiles() {
 }
 
 // ---- 「いま」の赤い糸 -------------------------------------------------------------------------------------------
-{ const thread = new THREE.Mesh(new THREE.BoxGeometry(SPAN + 5, 0.05, 0.13), paperMaterial({ color: '#c2432c', map: H.paper.map }));
-  thread.position.set(0, 0.075, NOW_Z); thread.receiveShadow = true; H.scene.add(thread); }
+const nowThread = new THREE.Mesh(new THREE.BoxGeometry(SPAN + 5, 0.05, 0.13), paperMaterial({ color: '#c2432c', map: H.paper.map }));
+nowThread.position.set(0, 0.075, NOW_Z); nowThread.receiveShadow = true; H.scene.add(nowThread);
 
 // ---- 列車: 一枚の厚紙を筒に折った箱。側面に窓と路線色の帯、屋根に進行方向の矢 -----------------------------
 function trainNode(rt, seed) {
@@ -156,8 +158,13 @@ function takeSlot(rt) {
 }
 let frameN = 0, running = [];
 function updateTrains(jump) {
-  const rt = RT[S.route], t = S.t; frameN++; running = [];
-  for (const tr of tripsNow()) {
+  frameN++; running = [];
+  if (S.all) RT.forEach((rt, i) => runTrains(rt, jump, ALL.x, ALL.z[i], ALL.k(rt)));   // 全路線: 6本の糸の上に、実距離の比率で
+  else { const rt = RT[S.route]; runTrains(rt, jump, rt.x, NOW_Z, 1); }
+}
+function runTrains(rt, jump, xOf, z0, k) {
+  const t = S.t;
+  for (const tr of tripsOf(rt)) {
     if (t < tr.t0 || t > tr.t1) continue;
     let s = rt.slotOf.get(tr);
     if (!s) {   // 始発: 紙から起き上がる（時刻を飛ばしたときは、立った状態から）
@@ -165,10 +172,10 @@ function updateTrains(jump) {
       if (jump) s.h.reset(1); else { s.h.reset(0); s.h.set(1, 0); }
     }
     let i = 0; while (i < tr.arr.length - 1 && tr.arr[i + 1] <= t) i++;
-    let k = tr.km[i], stopped = true, next = i;
-    if (t > tr.dep[i] && i < tr.arr.length - 1) { k += (tr.km[i + 1] - k) * (t - tr.dep[i]) / (tr.arr[i + 1] - tr.dep[i]); stopped = false; next = i + 1; }
-    const g = s.h.group; g.position.x = rt.x(k); g.position.z = NOW_Z + (tr.dir === 0 ? -TRACK : TRACK) * rt.scale; g.rotation.y = tr.right ? 0 : Math.PI;
-    s.seen = frameN; running.push({ s, tr, stopped, next });
+    let km = tr.km[i], stopped = true, next = i;
+    if (t > tr.dep[i] && i < tr.arr.length - 1) { km += (tr.km[i + 1] - km) * (t - tr.dep[i]) / (tr.arr[i + 1] - tr.dep[i]); stopped = false; next = i + 1; }
+    const g = s.h.group; g.position.x = xOf(km); g.position.z = z0 + (tr.dir === 0 ? -TRACK : TRACK) * rt.scale * k; g.rotation.y = tr.right ? 0 : Math.PI; g.scale.setScalar(k);
+    s.seen = frameN; running.push({ s, tr, stopped, next, rt });
   }
   for (const s of rt.slots) {
     if (s.trip && s.seen !== frameN) {   // 終点: 紙にたたまれる
@@ -178,6 +185,7 @@ function updateTrains(jump) {
     if (s.closing && s.h.p < 0.03) { s.closing = false; s.h.group.visible = false; }
   }
 }
+const parkAll = () => RT.forEach(parkTrains);
 function parkTrains(rt) { for (const s of rt.slots) { s.trip = null; s.closing = false; s.h.reset(0); s.h.group.visible = false; } rt.slotOf.clear(); }
 
 // ---- 駅名標: 柱の上の札に、縦書きの駅名と路線色の帯。画面の手前に並ぶ、駅の軸の見出し ---------------------------------------------------------
@@ -221,6 +229,58 @@ function showRoute(i, now) {
   shown = i;
 }
 
+// ---- 全路線のいま: 時間の軸を外し、6路線の「いま」の糸だけを奥行きに並べる。横は実距離の比率 ----------------
+const KM_MAX = Math.max(...RT.map((rt) => rt.r.stops[rt.r.stops.length - 1][1]));
+const ALL = { x: (km) => X0 + SPAN * km / KM_MAX, z: [], k: (rt) => (rt.r.id === '6' ? 0.42 : 0.66) / rt.scale, group: null };
+let POST = null;
+function buildAll() {
+  if (ALL.group) return;
+  const zFar = -0.55 * BOARD_Z, zNear = BOARD_Z - 4, gap = (zNear - zFar) / (RT.length - 1), d0 = zFar - 6, d1 = zNear + 5, p = 28;
+  ALL.z = RT.map((_, i) => zFar + i * gap);
+  const c = document.createElement('canvas'); c.width = TILE_W * p; c.height = Math.round((d1 - d0) * p);
+  const g = c.getContext('2d'), X = (x) => (x + TILE_W / 2) * p, Y = (z) => (z - d0) * p, sans = '"Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif';
+  g.fillStyle = SHEET; g.fillRect(0, 0, c.width, c.height); g.textBaseline = 'middle';
+  RT.forEach((rt, i) => {
+    const z = ALL.z[i], st = rt.r.stops, total = st[st.length - 1][1], name = rt.r.name.replace(/（.*/, '');
+    g.strokeStyle = 'rgba(58,44,34,0.34)'; g.lineWidth = 0.07 * p; g.beginPath();           // 駅の位置
+    for (const [, km] of st) { g.moveTo(X(ALL.x(km)), Y(z - 1.0)); g.lineTo(X(ALL.x(km)), Y(z + 1.0)); } g.stroke();
+    g.textAlign = 'left'; g.fillStyle = rt.ink; g.font = `700 ${1.5 * p}px ${sans}`; g.fillText(name, X(X0), Y(z - 2.5));
+    const nw = g.measureText(name).width;
+    g.fillStyle = 'rgba(58,44,34,0.7)'; g.font = `600 ${0.95 * p}px ${sans}`; g.fillText(`${total.toFixed(1)} km・${st.length}駅`, X(X0) + nw + 0.8 * p, Y(z - 2.4));
+    g.fillText(st[0][0], X(X0), Y(z + 2.0)); g.textAlign = 'right'; g.fillText(st[st.length - 1][0], X(ALL.x(total)), Y(z + 2.0));   // 両端の駅
+  });
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = g.createPattern(H.paper.sheet, 'repeat'); g.fillRect(0, 0, c.width, c.height);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = H.renderer.capabilities.getMaxAnisotropy();
+  const mat = paperMaterial({ map: tex, normalMap: H.paper.normalMap.clone(), normalScale: 0.9 });
+  mat.normalMap.repeat.set(TILE_W / 5, (d1 - d0) / 5); mat.normalMap.needsUpdate = true;
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(TILE_W, d1 - d0), mat);
+  sheet.rotation.x = -Math.PI / 2; sheet.position.set(0, 0.03, (d0 + d1) / 2); sheet.receiveShadow = true;
+  ALL.group = new THREE.Group(); ALL.group.add(sheet);
+  RT.forEach((rt, i) => {
+    const len = SPAN * rt.r.stops[rt.r.stops.length - 1][1] / KM_MAX + 1.2;
+    const th = new THREE.Mesh(new THREE.BoxGeometry(len, 0.05, 0.13), nowThread.material);
+    th.position.set(X0 + len / 2 - 0.6, 0.075, ALL.z[i]); th.receiveShadow = true; ALL.group.add(th);
+  });
+  H.scene.add(ALL.group);
+}
+function setAll() {
+  buildAll(); deselect(); parkAll();
+  if (shown >= 0) { const old = RT[shown]; old.boards.forEach((h, j) => H.fold(h, false, j * 0.012)); hiding.push({ at: simTime + 1.6, hs: old.boards }); shown = -1; }
+  strip.visible = false; nowThread.visible = false; ALL.group.visible = true;
+  if (POST) POST.o.farGain = 0.2;                       // 奥の糸もぼかさない
+  const all = RT.map(tripsOf).flat();
+  dayStart = Math.min(...all.map((t) => t.t0)) - 600; dayEnd = Math.max(...all.map((t) => t.t1)) + 600;
+  $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
+  const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
+  $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
+  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === 0));
+  $('days').replaceChildren(...[['wd', '平日'], ['sa', '土曜'], ['hd', '休日']].map(([d, label]) => {
+    const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === S.day); return b;
+  }));
+  jumpNext = true;
+}
+const refresh = () => (S.all ? setAll() : setRoute());
+
 // ---- 進行 -------------------------------------------------------------------------------------------------------
 let jumpNext = true, clockText = '', countN = -1, simTime = 0;
 function setRoute() {
@@ -229,20 +289,22 @@ function setRoute() {
   $('seek').min = dayStart; $('seek').max = dayEnd; S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
   const end = (t) => (t >= 86400 ? '翌' : '') + hm(t);
   $('seekmin').textContent = end(dayStart); $('seekmax').textContent = end(dayEnd);
-  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route));
+  if (ALL.group) ALL.group.visible = false;
+  strip.visible = true; nowThread.visible = true; if (POST) POST.o.farGain = 1.25;
+  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route + 1));
   const key = dayKey();
   $('days').replaceChildren(...(rt.r.sa ? [['wd', '平日'], ['sa', '土曜'], ['hd', '休日']] : [['wd', '平日'], ['hd', '土休日']]).map(([d, label]) => {
     const b = document.createElement('button'); b.dataset.d = d; b.textContent = label; b.setAttribute('aria-pressed', d === key); return b;
   }));
   for (const t of tiles) t.key = null;        // 紙を刷り直す
-  deselect(); parkTrains(rt); jumpNext = true; showRoute(S.route, simTime);
+  deselect(); parkAll(); jumpNext = true; showRoute(S.route, simTime);
 }
 H.onStep((time, dt) => {
   simTime = time;
   if (S.playing) { S.t += dt * S.speed; if (S.t > dayEnd) { S.t = dayStart; jumpNext = true; } }
   updateTiles(); updateTrains(jumpNext); jumpNext = false;
   followStep(time, dt);
-  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (hiding[i].hs !== RT[shown].boards && !(sel && sel.signs === hiding[i].hs)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
+  for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
   if (txt !== clockText) { clockText = txt; $('clock').textContent = txt; $('seekval').textContent = txt; }
   if (running.length !== countN) { countN = running.length; $('count').firstElementChild.textContent = countN; }
@@ -261,15 +323,16 @@ function goNow() {   // 日本時間のいま。午前3時までは前日のダ�
   const dp = fmt(new Date(now - 3 * 3600e3), { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
   const wk = v(dp, 'weekday'), ymd = `${v(dp, 'year')}-${v(dp, 'month')}-${v(dp, 'day')}`;
   S.day = (wk === 'Sun' || HOLIDAYS.includes(ymd)) ? 'hd' : wk === 'Sat' ? 'sa' : 'wd';
-  S.t = t; setRoute();
+  S.t = t; refresh();
 }
+{ const b = document.createElement('button'); b.textContent = '全路線'; b.onclick = () => { if (!S.all) { S.all = true; setAll(); } }; $('routes').append(b); }
 DATA.forEach((r, i) => {
   const b = document.createElement('button'), dot = document.createElement('i');
   dot.style.background = r.color; b.append(dot, r.name.replace(/（.*/, ''));
-  b.onclick = () => { if (S.route !== i) { S.route = i; setRoute(); } };
+  b.onclick = () => { if (S.all || S.route !== i) { S.all = false; S.route = i; setRoute(); } };
   $('routes').append(b);
 });
-$('days').onclick = (e) => { const d = e.target.dataset.d; if (d && !(d === 'hd' && S.day === 'sa' && !RT[S.route].r.sa)) { S.day = d; setRoute(); } };
+$('days').onclick = (e) => { const d = e.target.dataset.d; if (d && (S.all || !(d === 'hd' && S.day === 'sa' && !RT[S.route].r.sa))) { S.day = d; refresh(); } };
 $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
 if (!S.playing) $('play').textContent = '再生';
 $('speed').onchange = (e) => { S.speed = +e.target.value; };
@@ -289,8 +352,8 @@ canvas.addEventListener('pointermove', (e) => {   // 列車に近づけると、
     if (d < bd) { bd = d; best = { q, sx, sy }; }
   }
   if (!best) { tip.style.display = 'none'; return; }
-  const { tr, stopped, next } = best.q, st = RT[S.route].r.stops[tr.pos[next]][0];
-  tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: tr.hs + ' 行き' + (tr.ex ? '（通過駅あり）' : '') }), document.createElement('br'),
+  const { tr, stopped, next, rt } = best.q, st = rt.r.stops[tr.pos[next]][0];
+  tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: (S.all ? rt.r.name.replace(/（.*/, '') + '　' : '') + tr.hs + ' 行き' + (tr.ex ? '（通過駅あり）' : '') }), document.createElement('br'),
     stopped ? `${st} に停車中・${hm(tr.dep[next])} 発` : `次は ${st}・${hm(tr.arr[next])} 着`);
   tip.style.display = 'block'; tip.style.left = best.sx + 'px'; tip.style.top = best.sy + 'px';
 });
@@ -310,7 +373,8 @@ canvas.addEventListener('pointerdown', (e) => { press = { x: e.clientX, y: e.cli
 canvas.addEventListener('pointerup', (e) => {            // 列車をクリックで選ぶ。何もないところをクリックで全体表示へ
   if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) { press = null; return; }
   press = null; const q = trainAt(e.clientX, e.clientY, 30);
-  if (q) select(q); else deselect();
+  if (q && S.all) { S.all = false; S.route = RT.indexOf(q.rt); setRoute(); }   // 全路線の画面では、列車をクリックするとその路線の時刻表が開く
+  else if (q) select(q); else deselect();
 });
 
 // ---- 列車を選ぶ: その列車を中央に据えて追いかける見下ろし視点と、列車からの目線を同時に見せる -----------------
@@ -353,13 +417,13 @@ function signsFor(rt, right) {
 function select(q) {
   if (sel && sel.tr === q.tr) return;
   deselect(true);
-  const rt = RT[S.route];
+  const rt = q.rt;
   sel = { rt, slot: q.s, tr: q.tr, signs: signsFor(rt, q.tr.right) };
   const x0 = q.s.h.group.position.x;
   sel.signs.forEach((h, j) => { h.group.visible = true; h.reset(0); h.set(1, 0.15 + Math.min(1.2, Math.abs(h.group.position.x - x0) * 0.04)); });
   $('insetName').textContent = q.tr.hs + ' 行き'; $('insetLabel').textContent = mainEye ? '追いかける見下ろし' : '列車からの目線';
   $('inset').hidden = false; placeInset(); pennant.visible = true;
-  if (!H.cameraController) H.setCameraController(camStep);
+  if (!H.cameraController && POST) H.setCameraController(camStep);
 }
 function deselect(keep) {
   if (!sel) return;
@@ -379,10 +443,7 @@ const followPose = (cam, time) => {                     // 列車を中央に据
 };
 function camStep(time, dt, ctx) {
   const { camera, target, view } = ctx;
-  if (!view0) {   // 初回: ハーネスの描画の直後に小窓を描くよう、後処理の描画に続けて呼ぶ
-    view0 = view; fov0 = camera.fov; near0 = camera.near;
-    const post = ctx.post, render = post.render.bind(post); post.render = (t) => { render(t); drawInset(); };
-  }
+
   const k = 1 - Math.exp(-dt * 3.5), wx = sel ? sel.slot.h.group.position.x : 0, wd = sel ? DIST * ZOOM : DIST;
   cur.x += (wx - cur.x) * k; cur.dist += (wd - cur.dist) * k;
   const eye = sel && mainEye, fov = eye ? EYE_FOV : fov0, near = eye ? 0.2 : near0;
@@ -422,6 +483,12 @@ $('inset').addEventListener('click', (e) => { if (e.target.id !== 'insetBack') {
 $('insetBack').addEventListener('click', () => deselect());
 
 H.start();
+H.setCameraController((time, dt, ctx) => {   // 最初の1コマだけ: 後処理（レンズ）への参照を受け取り、描画の直後に小窓を描くようつなぐ
+  POST = ctx.post; view0 = ctx.view; fov0 = ctx.camera.fov; near0 = ctx.camera.near;
+  const render = POST.render.bind(POST); POST.render = (t) => { render(t); drawInset(); };
+  if (S.all) POST.o.farGain = 0.2;
+  H.setCameraController(sel ? camStep : null);
+});
 { // 糸を、上下の操作の札のあいだの上から42%に置く。駅名標は下の札のすぐ上に立てる（スマホの縦長画面でも隠れない）
   const zAt = (sy) => { const h = H.groundAt(0, sy); return h == null ? null : (Array.isArray(h) ? h[1] : h.z); };
   const topB = $('top').getBoundingClientRect().bottom, botT = $('bottom').getBoundingClientRect().top, ndc = (y) => 1 - 2 * y / innerHeight;
@@ -433,5 +500,5 @@ H.start();
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
-window.__diagram = { S, set(o) { Object.assign(S, o); setRoute(); }, running: () => running.length,
+window.__diagram = { S, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
   pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
