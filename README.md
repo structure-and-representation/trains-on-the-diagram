@@ -51,6 +51,6 @@ python3 scripts/build.py gtfs/data data.json
 - 列車種別はデータにないため、停車駅の飛び方から「通過駅あり」とだけ判定しています。
 - 大江戸線は、6の字の運行を1本の軸に伸ばしているので、都庁前が2回出ます。
 
-## 参考
+## 着想
 
-- [How 2 M.T.A. Decisions Pushed the Subway Into Crisis — The New York Times](https://www.nytimes.com/interactive/2018/05/09/nyregion/subway-crisis-mta-decisions-signals-rules.html)
+時間を下向きにとり、現在時刻の線の上を列車が走る構成は、The New York Times「[How 2 M.T.A. Decisions Pushed the Subway Into Crisis](https://www.nytimes.com/interactive/2018/05/09/nyregion/subway-crisis-mta-decisions-signals-rules.html)」（2018年）の図に着想を得ています。
