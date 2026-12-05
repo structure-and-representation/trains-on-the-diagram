@@ -22,8 +22,12 @@ python3 -m http.server 8000
 
 ## データ
 
-東京都交通局の都営交通GTFS（2026年11月20日版）を使っています。公共交通オープンデータセンター（https://www.odpt.org）で公開されているファイルです。
+このページと `data.json` は、以下の著作物を改変して利用しています。
 
+東京都交通局・公共交通オープンデータ協議会、東京都交通局 鉄道関連情報、クリエイティブ・コモンズ・ライセンス 表示4.0国際（https://creativecommons.org/licenses/by/4.0/deed.ja）
+
+- データセット：https://ckan.odpt.org/dataset/train-toei （2026年11月20日版を使用）
+- 改変の内容：GTFSの時刻表から、路線ごとの駅の並びと各列車の着発時刻を取り出し、描画用のJSONにまとめています。駅の間隔は緯度経度から計算しています。
 - 対象：浅草線、三田線、新宿線、大江戸線、日暮里・舎人ライナー、東京さくらトラム（都電荒川線）
 - 取得元：https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip
 
