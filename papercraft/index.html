@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>走るダイヤグラム 紙工作版 — 都営交通</title>
+<script defer src="../portfolio-analytics.js"></script>
+<link rel="icon" href="data:,">
+<style>
+  /* 画面の部品はすべて「紙の札」: 生成りの紙、墨の文字、つやのない平らな面 */
+  :root { --paper: #f3ecda; --ink: #3a2c22; --sub: #7a6a58; --line: #b9ab94; --bg: #f3ecda; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #e4decf; color: var(--ink);
+    font-family: "Hiragino Mincho ProN", "Yu Mincho", "Noto Serif JP", Georgia, serif; }
+  canvas { display: block; touch-action: none; cursor: grab; }
+  button, select, input { font: inherit; color: inherit; }
+  .sheet { position: fixed; left: 12px; right: 12px; z-index: 2; background: var(--paper); border-radius: 3px;
+    box-shadow: 0 1px 0 #fffaf0 inset, 0 2px 6px rgba(90, 58, 32, .28); display: flex; flex-wrap: wrap; align-items: center; }
+  #top { top: 10px; padding: 7px 12px; gap: 6px 14px; }
+  #bottom { bottom: 10px; padding: 6px 12px 8px; gap: 6px 14px; font-size: 13px; color: var(--sub); }
+  h1 { font-size: 15px; margin: 0; letter-spacing: .06em; }
+  h1 small { font-weight: 400; font-size: 12px; color: var(--sub); margin-left: .6em; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+  .tabs button { border: 1px solid var(--line); background: none; border-radius: 2px; padding: 2px 9px; font-size: 13px; cursor: pointer;
+    display: flex; align-items: center; gap: 6px; }
+  .tabs button i { width: 9px; height: 9px; display: inline-block; }
+  .tabs button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  #flat { margin-left: auto; font-size: 12px; color: var(--sub); }
+  #clock { font-size: 28px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1; min-width: 4.6ch; }
+  #play, #now { border: 1px solid var(--ink); border-radius: 2px; padding: 3px 11px; cursor: pointer; background: none; }
+  #play { background: var(--ink); color: var(--paper); min-width: 5.5em; }
+  select { border: 1px solid var(--line); background: var(--paper); border-radius: 2px; padding: 2px 5px; }
+  #count b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+  /* 1時点を選ぶスライダー: 端から端まで同じ線、丸いつまみ、最小・最大・選択中の時刻を数値で示す */
+  #seekbox { flex: 1 1 300px; min-width: 240px; display: grid; grid-template-columns: auto 1fr auto; column-gap: 8px; align-items: center;
+    font-variant-numeric: tabular-nums; font-size: 12px; }
+  #seekrail { grid-column: 2; grid-row: 1; position: relative; height: 15px; }
+  #seekval { position: absolute; bottom: -3px; transform: translateX(-50%); color: var(--ink); font-weight: 700; font-size: 13px; white-space: nowrap; pointer-events: none; }
+  #seekmin { grid-column: 1; grid-row: 2; } #seekmax { grid-column: 3; grid-row: 2; }
+  #seek { grid-column: 2; grid-row: 2; width: 100%; min-width: 0; -webkit-appearance: none; appearance: none; background: transparent; height: 28px; margin: 0; cursor: ew-resize; }
+  #seek::-webkit-slider-runnable-track { height: 2px; background: var(--line); border-radius: 1px; }
+  #seek::-moz-range-track { height: 2px; background: var(--line); border-radius: 1px; }
+  #seek::-moz-range-progress { background: transparent; }
+  #seek::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -9px; border: 3px solid var(--bg); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  #seek::-moz-range-thumb { width: 14px; height: 14px; border: 3px solid var(--bg); border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 1.5px var(--ink); }
+  #tip { position: fixed; z-index: 3; pointer-events: none; display: none; background: var(--ink); color: var(--paper); font-size: 12px; line-height: 1.5;
+    padding: 5px 9px; border-radius: 2px; white-space: nowrap; transform: translate(-50%, -140%); }
+  #credit { flex: 1 1 100%; font-size: 11px; line-height: 1.5; border-top: 1px solid #ddd2bb; padding-top: 4px; }
+  #credit a { color: inherit; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; color: var(--sub); z-index: 1; pointer-events: none; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+<!-- three.js はjsDelivrから。lib/ と harness.js は xikhar/papercraft（MIT）のキットをそのまま置いたもの -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "papercraft/": "./" } }</script>
+</head>
+<body>
+<div class="sheet" id="top">
+  <h1>走るダイヤグラム<small>紙工作版</small></h1>
+  <div class="tabs" id="routes" role="group" aria-label="路線"></div>
+  <div class="tabs" id="days" role="group" aria-label="ダイヤ"></div>
+  <a id="flat" href="../">平面の図で見る</a>
+</div>
+<div id="msg">紙を切っています…</div>
+<div id="tip"></div>
+<div class="sheet" id="bottom">
+  <div id="clock">--:--</div>
+  <button id="play">一時停止</button>
+  <label>速さ <select id="speed">
+    <option value="1">実時間</option><option value="30">30倍</option><option value="60" selected>60倍</option><option value="180">180倍</option><option value="600">600倍</option>
+  </select></label>
+  <div id="seekbox">
+    <div id="seekrail"><output id="seekval" for="seek">--:--</output></div>
+    <span id="seekmin" title="始発の10分前">--:--</span>
+    <input id="seek" type="range" step="30" aria-label="時刻">
+    <span id="seekmax" title="終電の10分後">--:--</span>
+  </div>
+  <button id="now">いまの時刻へ</button>
+  <span id="count">走行中 <b>–</b> 本</span>
+  <div id="credit">時刻表の紙が手前へ流れ、赤い糸が「いま」。糸の上の列車が、いま走っている列車です。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
+</div>
+<script type="module" src="./scene.js"></script>
+</body>
+</html>

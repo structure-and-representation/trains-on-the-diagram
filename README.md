@@ -13,6 +13,20 @@
 - 上下にドラッグするか、スライダーで時刻を動かせます。
 - 開いたときは、日本時間の現在時刻と、その日のダイヤから始まります。ダイヤは「平日／土休日」の2種類で、東京さくらトラム（都電荒川線）だけは「平日／土曜／休日」の3種類です。
 
+## 紙工作版
+
+[紙工作版を開く](https://trains-on-the-diagram.structure-and-representation.com/papercraft/)
+
+同じデータを、机の上の紙の模型として見せる版です（`papercraft/`）。
+
+- 蛇腹に折った時刻表の紙が、奥（これから）から手前（すでに走った時間）へ流れます。
+- 赤い糸が「いま」で、糸の上に立つ紙の列車が、いま走っている列車です。屋根の矢が進行方向です。
+- 始発の列車は紙から起き上がり、終点に着いた列車は紙にたたまれます。
+- 路線を切り替えると、駅名標がたたまれて、新しい路線の駅名標が立ち上がります。
+- 上りと下りの列車がすれ違えるよう、糸の奥と手前に約0.6分ぶんずらして置いています。
+
+紙の表現には [xikhar/papercraft](https://github.com/xikhar/papercraft)（MIT License、Copyright (c) 2026 Shikhar）を使っています。`papercraft/lib/` と `papercraft/harness.js` は同リポジトリのバージョン0.7.0のファイルをそのまま置いたもので、ライセンスは `papercraft/LICENSE-papercraft.txt` にあります。この作品のための部品（時刻表の紙、列車、駅名標）は `papercraft/scene.js` に書いています。three.js はjsDelivrから読み込みます。
+
 ## 動かし方
 
 `data.json` を `fetch` で読むので、ローカルではHTTPサーバー越しに開きます。
