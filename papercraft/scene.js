@@ -33,9 +33,9 @@ const K = DIST / 66;
 
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
-  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, 6 * K],
+  view: { pitch: 50, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: [0, 0.6, 3.5 * K],
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
-  lens: { focusBand: 0.34, ramp: 0.24, maxBlur: 22, nearGain: 0.15, farGain: 1.6,   // 糸から手前はくっきり、奥（過去）は強くぼかして読めなくする
+  lens: { focusBand: 0.36, ramp: 0.55, maxBlur: 22, nearGain: 0.15, farGain: 1.25,   // 糸から手前はくっきり。奥（過去）は糸を離れるほど少しずつぼけ、やがて読めなくなる
     haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
 });
 // 駅名標を立てる位置: 画面の下端近く（操作の札のすぐ上）にあたる、紙の上のz
