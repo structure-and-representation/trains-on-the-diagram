@@ -1,0 +1,50 @@
+# trains-on-the-diagram
+
+走るダイヤグラム。時刻表（GTFS）から描いたダイヤグラムの上を、列車が走ります。
+
+時間を縦（下が未来）、駅を横にとり、現在時刻の横線を線路に見立てています。線より上はすでに走った区間、下はこれからの予定です。
+
+## 見かた
+
+- 塗りつぶしの列車は走行中、白抜きは停車中です。線の上側が下り、下側が上りです。
+- 太い線は、通過駅のある列車です。
+- 上下にドラッグするか、スライダーで時刻を動かせます。
+- 開いたときは、日本時間の現在時刻と、その日のダイヤ（平日／土休日）から始まります。
+
+## 動かし方
+
+`data.json` を `fetch` で読むので、ローカルではHTTPサーバー越しに開きます。
+
+```sh
+python3 -m http.server 8000
+# http://localhost:8000/ を開く
+```
+
+## データ
+
+東京都交通局の都営交通GTFS（2026年11月20日版）を使っています。公共交通オープンデータセンター（https://www.odpt.org）で公開されているファイルです。
+
+- 対象：浅草線、三田線、新宿線、大江戸線、日暮里・舎人ライナー、東京さくらトラム（都電荒川線）
+- 取得元：https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip
+
+GTFSの元ファイルはこのリポジトリに含めていません。`data.json` を作り直すときは、次のようにします。
+
+```sh
+mkdir -p gtfs && cd gtfs
+curl -L -o toei.zip "https://api-public.odpt.org/api/v4/files/Toei/data/Toei-Train-GTFS.zip"
+unzip -o toei.zip -d data && cd ..
+python3 scripts/build.py gtfs/data data.json
+```
+
+祝日の一覧は `index.html` の `HOLIDAYS` に書いてあります。GTFSを更新したときは、`calendar_dates.txt` に合わせて書き換えます。
+
+## 描き方についての注意
+
+- 列車の位置は時刻表からの推定です。駅の発時刻と次駅の着時刻のあいだを等速で補間しています。
+- 駅の間隔は、駅の緯度経度から求めた直線距離です。営業キロとは少しずれます。
+- 列車種別はデータにないため、停車駅の飛び方から「通過駅あり」とだけ判定しています。
+- 大江戸線は、6の字の運行を1本の軸に伸ばしているので、都庁前が2回出ます。
+
+## 参考
+
+- [How 2 M.T.A. Decisions Pushed the Subway Into Crisis — The New York Times](https://www.nytimes.com/interactive/2018/05/09/nyregion/subway-crisis-mta-decisions-signals-rules.html)

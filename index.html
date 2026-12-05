@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>走るダイヤグラム — 都営交通</title>
+<style>
+/* 設計: 白地に細い線。時間は下へ、駅は横へ。現在時刻の線だけが強く、その上を列車が走る */
+:root{--bg:#fbfaf7;--ink:#1d1d1b;--sub:#6f6d66;--line:#c9c6bd;--grid:#e9e6de;--panel:#f1efe9;--accent:#1d1d1b}
+@media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#eceae4;--sub:#9a978e;--line:#55524b;--grid:#2a2926;--panel:#22211e;--accent:#eceae4}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Yu Gothic UI","Noto Sans JP",system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,select,input{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{padding:10px 16px 8px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;border-bottom:1px solid var(--grid)}
+h1{font-size:15px;font-weight:700;margin:0;letter-spacing:.04em}
+h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:4px}
+.chips button{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 11px;font-size:12.5px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.chips button i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{border:0;background:none;padding:3px 10px;font-size:12.5px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+</style>
+<header>
+  <h1>走るダイヤグラム<small>都営交通の時刻表（GTFS）より</small></h1>
+  <div class="chips" id="routes" role="group" aria-label="路線"></div>
+  <div class="seg" id="days" role="group" aria-label="ダイヤ">
+    <button data-d="wd" aria-pressed="true">平日</button><button data-d="hd" aria-pressed="false">土休日</button>
+  </div>
+</header>
+
+<style>
+#bar{padding:8px 16px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;font-size:12.5px;color:var(--sub)}
+#clock{font-size:30px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:.02em;min-width:5.2ch;line-height:1}
+#play{border:1px solid var(--ink);background:var(--ink);color:var(--bg);border-radius:6px;padding:4px 12px;cursor:pointer;min-width:5.5em}
+#now{border:1px solid var(--line);background:none;border-radius:6px;padding:4px 10px;cursor:pointer}
+#bar select{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:3px 6px}
+#seek{flex:1 1 220px;min-width:160px;-webkit-appearance:none;appearance:none;background:transparent;height:28px;margin:0;cursor:ew-resize}
+#seek::-webkit-slider-runnable-track{height:2px;background:var(--line);border-radius:1px}
+#seek::-moz-range-track{height:2px;background:var(--line);border-radius:1px}
+#seek::-moz-range-progress{background:transparent}
+#seek::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-9px;border:3px solid var(--bg);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+#seek::-moz-range-thumb{width:14px;height:14px;border:3px solid var(--bg);border-radius:50%;background:var(--ink);box-shadow:0 0 0 1.5px var(--ink)}
+#count b{color:var(--ink);font-size:15px;font-variant-numeric:tabular-nums}
+</style>
+<div id="bar">
+  <div id="clock" aria-live="off">--:--</div>
+  <button id="play">一時停止</button>
+  <label>速さ <select id="speed">
+    <option value="1">実時間</option><option value="30">30倍</option><option value="60" selected>60倍</option><option value="180">180倍</option><option value="600">600倍</option>
+  </select></label>
+  <label>表示範囲 <select id="span">
+    <option value="40">40分</option><option value="80" selected>80分</option><option value="160">160分</option><option value="320">320分</option>
+  </select></label>
+  <input id="seek" type="range" step="30" aria-label="時刻">
+  <button id="now">いまの時刻へ</button>
+  <span id="count">走行中 <b>–</b> 本</span>
+</div>
+
+<style>
+#stage{flex:1;position:relative;min-height:0}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:ns-resize}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;line-height:1.5;padding:6px 9px;border-radius:6px;white-space:nowrap;display:none;transform:translate(-50%,-135%)}
+#tip b{font-size:13px}
+#msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:13px}
+</style>
+<div id="stage">
+  <canvas id="c" aria-label="時間を縦軸、駅を横軸にとったダイヤグラム。現在時刻の線の上を列車が動く"></canvas>
+  <div id="tip"></div>
+  <div id="msg">時刻表を読み込んでいます…</div>
+</div>
+
+<style>
+footer{padding:6px 16px 9px;font-size:11.5px;color:var(--sub);display:flex;flex-wrap:wrap;gap:4px 18px;border-top:1px solid var(--grid)}
+footer a{color:inherit}
+.lg{display:inline-flex;align-items:center;gap:5px}
+.lg svg{display:block}
+</style>
+<footer>
+  <span class="lg"><svg width="22" height="10"><rect x="1" y="1" width="18" height="8" rx="3" fill="currentColor"/></svg>走行中</span>
+  <span class="lg"><svg width="22" height="10"><rect x="1.5" y="1.5" width="17" height="7" rx="3" fill="none" stroke="currentColor"/></svg>停車中</span>
+  <span class="lg"><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="currentColor" stroke-width="2.4"/></svg>通過駅のある列車</span>
+  <span>線の上＝すでに走った区間、下＝これからの予定。上下にドラッグすると時刻を動かせます。</span>
+  <span>データ: 東京都交通局 GTFS（2026年11月20日版）。<a href="https://www.odpt.org" target="_blank" rel="noopener">公共交通オープンデータセンター</a>で公開。駅の間隔は緯度経度からの直線距離。</span>
+</footer>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d'), tip = $('tip');
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+let DATA = [], R = null, trips = [], W = 0, H = 0, dpr = 1;
+const S = { route: 0, day: 'wd', t: 8 * 3600, speed: 60, span: 80,
+  playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
+let dayStart = 0, dayEnd = 86400, trains = [], lastTs = 0;
+
+// 30秒単位の差分で詰めた配列を、位置(km)・着・発の配列に戻す
+function decode(route, day) {
+  const km = route.stops.map(s => s[1]);
+  return route[day].map(a => {
+    const pos = [a[3]], arr = [a[4] * 30], dep = [(a[4] + a[5]) * 30];
+    for (let i = 6; i < a.length; i += 3) {
+      pos.push(pos[pos.length - 1] + a[i]);
+      const t = dep[dep.length - 1] + a[i + 1] * 30;
+      arr.push(t); dep.push(t + a[i + 2] * 30);
+    }
+    return { dir: a[0], hs: route.hs[a[1]], ex: a[2], pos, km: pos.map(p => km[p]), arr, dep,
+      t0: arr[0], t1: dep[dep.length - 1] };
+  });
+}
+
+function setRoute() {
+  R = DATA[S.route]; trips = decode(R, S.day);
+  dayStart = Math.min(...trips.map(t => t.t0)) - 600;
+  dayEnd = Math.max(...trips.map(t => t.t1)) + 600;
+  $('seek').min = dayStart; $('seek').max = dayEnd;
+  S.t = Math.min(Math.max(S.t, dayStart), dayEnd);
+  document.querySelectorAll('#routes button').forEach((b, i) => b.setAttribute('aria-pressed', i === S.route));
+  document.querySelectorAll('#days button').forEach(b => b.setAttribute('aria-pressed', b.dataset.d === S.day));
+  draw();
+}
+
+function resize() {
+  const r = cv.parentElement.getBoundingClientRect();
+  dpr = window.devicePixelRatio || 1; W = r.width; H = r.height;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  draw();
+}
+
+const hm = s => { s = Math.floor(s / 60); return String(Math.floor(s / 60) % 24).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+
+function vtext(str, x, y, size) { // 駅名を縦書きに
+  for (const ch of str) {
+    if ('ー（）・'.includes(ch) && ch !== '・') {
+      ctx.save(); ctx.translate(x, y + size / 2); ctx.rotate(Math.PI / 2);
+      ctx.fillText(ch, 0, 0); ctx.restore();
+    } else ctx.fillText(ch, x, y + size / 2);
+    y += size;
+  }
+}
+
+function geom() {
+  const fs = W < 640 ? 10 : 11.5;
+  const maxLen = Math.max(...R.stops.map(s => s[0].length));
+  const top = Math.min(maxLen * fs + 14, H * 0.3), L = 52, Rm = W < 640 ? 14 : 28;
+  const total = R.stops[R.stops.length - 1][1];
+  const nowY = top + (H - top) * 0.34;
+  const pps = (H - top) / (S.span * 60);
+  return { fs, top, L, Rm, nowY, pps, x: k => L + (W - L - Rm) * k / total, y: t => nowY + (t - S.t) * pps };
+}
+
+function draw() {
+  if (!R || !W) return;
+  const g = geom(), ink = css('--ink'), sub = css('--sub'), line = css('--line'), grid = css('--grid'), bg = css('--bg');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.textBaseline = 'middle';
+
+  // 駅の縦線と駅名
+  ctx.font = `${g.fs}px "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif`;
+  ctx.textAlign = 'center'; ctx.lineWidth = 1;
+  let lastX = -99;
+  R.stops.forEach((s, i) => {
+    const x = Math.round(g.x(s[1])) + .5;
+    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(x, g.top); ctx.lineTo(x, H); ctx.stroke();
+    if (x - lastX >= g.fs + 2 || i === R.stops.length - 1) {
+      ctx.fillStyle = sub;
+      const name = s[0], h = name.length * g.fs;
+      vtext(name, x, Math.max(2, g.top - 8 - h), g.fs); lastX = x;
+    }
+  });
+
+  // 時刻の目盛り
+  const tA = S.t - (g.nowY - g.top) / g.pps, tB = S.t + (H - g.nowY) / g.pps;
+  const step = S.span <= 40 ? 300 : S.span <= 80 ? 600 : S.span <= 160 ? 900 : 1800;
+  ctx.textAlign = 'right'; ctx.font = '11px system-ui,sans-serif';
+  for (let t = Math.ceil(tA / step) * step; t <= tB; t += step) {
+    const y = Math.round(g.y(t)) + .5;
+    if (y < g.top + 6) continue;
+    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(g.L - 6, y); ctx.lineTo(W - g.Rm, y); ctx.stroke();
+    if (Math.abs(y - g.nowY) > 12) { ctx.fillStyle = sub; ctx.fillText(hm(t), g.L - 10, y); }
+  }
+
+  // スジ（列車の線）。現在より上は路線色、下は予定として灰色
+  const vis = trips.filter(t => t.t1 >= tA && t.t0 <= tB);
+  const path = (t) => {
+    ctx.beginPath();
+    for (let i = 0; i < t.km.length; i++) {
+      const x = g.x(t.km[i]);
+      if (i === 0) ctx.moveTo(x, g.y(t.arr[i])); else ctx.lineTo(x, g.y(t.arr[i]));
+      if (t.dep[i] !== t.arr[i]) ctx.lineTo(x, g.y(t.dep[i]));
+    }
+    ctx.stroke();
+  };
+  const pass = (y0, y1, color, alpha, w) => {
+    ctx.save(); ctx.beginPath(); ctx.rect(0, y0, W, y1 - y0); ctx.clip();
+    ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineJoin = 'round';
+    for (const t of vis) { ctx.lineWidth = t.ex ? w * 2 : w; path(t); }
+    ctx.restore();
+  };
+  pass(g.nowY, H, line, 1, 1);
+  pass(g.top, g.nowY, R.color, .85, 1.3);
+
+  // 現在時刻の線（上り・下りの2本の線路に見立てる）
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(g.L - 6, g.nowY); ctx.lineTo(W - g.Rm + 6, g.nowY); ctx.stroke();
+  ctx.fillStyle = ink; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.textAlign = 'right';
+  ctx.fillText(hm(S.t), g.L - 10, g.nowY);
+
+  // 列車
+  trains = [];
+  const tw = W < 640 ? 14 : 18, th = W < 640 ? 7 : 8;
+  for (const t of vis) {
+    if (S.t < t.t0 || S.t > t.t1) continue;
+    let i = 0; while (i < t.arr.length - 1 && t.arr[i + 1] <= S.t) i++;
+    let k, stopped = true, next = i;
+    if (S.t <= t.dep[i] || i === t.arr.length - 1) k = t.km[i];
+    else { const f = (S.t - t.dep[i]) / (t.arr[i + 1] - t.dep[i]); k = t.km[i] + (t.km[i + 1] - t.km[i]) * f; stopped = false; next = i + 1; }
+    const x = g.x(k), right = t.pos[t.pos.length - 1] > t.pos[0];
+    const y = g.nowY + (t.dir === 0 ? -(th / 2 + 4) : th / 2 + 4);
+    ctx.beginPath(); ctx.roundRect(x - tw / 2, y - th / 2, tw, th, 3);
+    ctx.fillStyle = stopped ? bg : R.color; ctx.fill();
+    ctx.strokeStyle = t.ex ? ink : R.color; ctx.lineWidth = t.ex ? 1.6 : 1.2; ctx.stroke();
+    // 進行方向の先頭
+    ctx.fillStyle = stopped ? R.color : bg;
+    const nx = x + (right ? tw / 2 - 4.5 : -tw / 2 + 4.5);
+    ctx.beginPath(); ctx.moveTo(nx + (right ? 2.2 : -2.2), y); ctx.lineTo(nx + (right ? -1.6 : 1.6), y - 2.4); ctx.lineTo(nx + (right ? -1.6 : 1.6), y + 2.4); ctx.fill();
+    trains.push({ x, y, t, stopped, next });
+  }
+  $('clock').textContent = hm(S.t);
+  $('count').firstElementChild.textContent = trains.length;
+  if (document.activeElement !== $('seek')) $('seek').value = S.t;
+}
+
+function frame(ts) {
+  const dt = Math.min((ts - lastTs) / 1000, .1); lastTs = ts;
+  if (S.playing && !drag) {
+    S.t += dt * S.speed;
+    if (S.t > dayEnd) S.t = dayStart;
+    draw();
+  }
+  requestAnimationFrame(frame);
+}
+
+// 操作
+let drag = null;
+cv.addEventListener('pointerdown', e => { drag = { y: e.clientY, t: S.t, moved: false }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener('pointermove', e => {
+  if (drag) {
+    const dy = e.clientY - drag.y;
+    if (Math.abs(dy) > 3) drag.moved = true;
+    if (drag.moved) { S.t = Math.min(dayEnd, Math.max(dayStart, drag.t - dy / geom().pps)); tip.style.display = 'none'; draw(); }
+  } else showTip(e);
+});
+cv.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && !d.moved) showTip(e); });
+cv.addEventListener('pointercancel', () => { drag = null; });
+cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+cv.addEventListener('wheel', e => { e.preventDefault(); S.t = Math.min(dayEnd, Math.max(dayStart, S.t + e.deltaY / geom().pps)); draw(); }, { passive: false });
+
+function showTip(e) {
+  const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 18;
+  for (const tr of trains) { const d = Math.hypot(tr.x - mx, tr.y - my); if (d < bd) { bd = d; best = tr; } }
+  if (!best) { tip.style.display = 'none'; return; }
+  const t = best.t, st = R.stops[t.pos[best.next]][0];
+  tip.replaceChildren();
+  const b = document.createElement('b'); b.textContent = t.hs + ' 行き' + (t.ex ? '（通過駅あり）' : '');
+  tip.append(b, document.createElement('br'),
+    best.stopped ? `${st} に停車中・${hm(t.dep[best.next])} 発` : `次は ${st}・${hm(t.arr[best.next])} 着`);
+  tip.style.display = 'block';
+  tip.style.left = Math.min(W - 90, Math.max(90, best.x)) + 'px'; tip.style.top = best.y + 'px';
+}
+
+$('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
+$('speed').onchange = e => { S.speed = +e.target.value; };
+$('span').onchange = e => { S.span = +e.target.value; draw(); };
+$('seek').oninput = e => { S.t = +e.target.value; draw(); };
+// 日本時間のいま。午前3時までは前日のダイヤの続きとして扱い、祝日はGTFSのcalendar_datesに従う
+const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];
+function goNow() {
+  const fmt = (d, o) => new Intl.DateTimeFormat('en-CA', Object.assign({ timeZone: 'Asia/Tokyo', hour12: false }, o)).formatToParts(d);
+  const v = (p, k) => p.find(x => x.type === k).value;
+  const now = new Date(), tp = fmt(now, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  let t = (+v(tp, 'hour') % 24) * 3600 + +v(tp, 'minute') * 60 + +v(tp, 'second');
+  if (t < 3 * 3600) t += 86400;
+  const dp = fmt(new Date(now - 3 * 3600e3), { year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' });
+  const wk = v(dp, 'weekday'), ymd = `${v(dp, 'year')}-${v(dp, 'month')}-${v(dp, 'day')}`;
+  S.day = (wk === 'Sat' || wk === 'Sun' || HOLIDAYS.includes(ymd)) ? 'hd' : 'wd';
+  S.t = t; setRoute();
+}
+$('now').onclick = goNow;
+$('days').onclick = e => { const d = e.target.dataset.d; if (d) { S.day = d; setRoute(); } };
+addEventListener('keydown', e => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); $('play').click(); } });
+new ResizeObserver(resize).observe(cv.parentElement);
+matchMedia('(prefers-color-scheme:dark)').addEventListener('change', draw);
+if (!S.playing) $('play').textContent = '再生';
+
+fetch('data.json').then(r => r.json()).then(d => {
+  DATA = d; $('msg').remove();
+  DATA.forEach((r, i) => {
+    const b = document.createElement('button'), dot = document.createElement('i');
+    dot.style.background = r.color; b.append(dot, r.name.replace(/（.*/, ''));
+    b.onclick = () => { S.route = i; setRoute(); };
+    $('routes').append(b);
+  });
+  S.route = 2; goNow(); resize(); requestAnimationFrame(ts => { lastTs = ts; frame(ts); });
+}).catch(() => { $('msg').textContent = '時刻表を読み込めませんでした。'; });
+})();
+</script>
+</body>
+</html>
