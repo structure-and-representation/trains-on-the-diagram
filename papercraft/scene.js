@@ -44,6 +44,7 @@ const H = createHarness({
 // 画面の形（横長・縦長）と上下の操作の札の大きさから、H.start() のあとで決める値
 // 輪（角度＝駅、半径＝時間）の寸法。駅は手前の切れ目の左から時計回りに並べ、時間は中心（過去）から外（これから）へとる
 // rIn〜rOut が時刻表の紙、rNow が「いま」の糸の輪、rB が駅名標を立てる半径、G が手前の切れ目の角度、zc が輪の中心
+const RING_FUTURE = '#958b7e';                           // 輪で、これからの時間のスジに使う灰色
 const RG = { rB: 28, rOut: 26.8, rIn: 3.2, rNow: 16.4, zc: -3, G: 0.5, k: 1.1, far: 0.22,
   th: (x) => Math.PI / 2 + RG.G / 2 + (2 * Math.PI - RG.G) * (x - X0) / SPAN,
   upm: () => (RG.rOut - RG.rIn) / S.ring,                                    // 1分が半径いくつぶんか（S.ring は半径にとる時間の幅、分）
@@ -93,28 +94,20 @@ const tiles = Array.from({ length: POOL }, () => {
 function printTile(tile, idx) {
   const rt = RT[S.route], { g, c } = tile, p = TILE_PPU, W = c.width, Hh = c.height, t0 = idx * TILE_MIN * 60, t1 = t0 + TILE_MIN * 60;
   const X = (x) => (x + TILE_W / 2) * p, Y = (t) => (t - t0) / 60 * p;       // 紙の奥（上）ほど前の時刻
-  const M = S.ring, upm = M ? RG.upm() : 1;                                 // 輪: 紙は横を円周に、縦（時間）を半径に貼る。縦が大きく縮むので、線の太さをその分だけ太く刷る
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = SHEET; g.fillRect(0, 0, W, Hh);
-  g.strokeStyle = M ? 'rgba(58,44,34,0.24)' : 'rgba(58,44,34,0.15)'; g.lineWidth = 0.05 * p; g.beginPath();   // 駅の縦罫（輪では中心からの放射線になる）
+  g.strokeStyle = 'rgba(58,44,34,0.15)'; g.lineWidth = 0.05 * p; g.beginPath();           // 駅の縦罫
   for (const s of rt.r.stops) { g.moveTo(X(rt.x(s[1])), 0); g.lineTo(X(rt.x(s[1])), Hh); } g.stroke();
   g.textBaseline = 'middle'; g.font = `600 ${1.2 * p}px Georgia, "Times New Roman", serif`;
   for (let t = Math.ceil(t0 / 300) * 300; t <= t1; t += 300) {                             // 5分・10分・1時間の横罫と時刻
     const ten = t % 600 === 0, hour = t % 3600 === 0;
-    g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = (M ? (hour ? 0.085 : ten ? 0.05 : 0.035) / upm : hour ? 0.11 : 0.06) * p;
+    g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = (hour ? 0.11 : 0.06) * p;
     g.beginPath(); g.moveTo(X(X0 - 1.4), Y(t)); g.lineTo(X(X0 + SPAN + 1.4), Y(t)); g.stroke();
-    if (M) { /* 輪: 時刻は紙に刷らず、手前の切れ目に札で置く */
-    } else if (ten) { g.fillStyle = 'rgba(58,44,34,0.78)'; g.textAlign = 'right'; g.fillText(hm(t), X(X0 - 2), Y(t)); g.textAlign = 'left'; g.fillText(hm(t), X(X0 + SPAN + 2), Y(t)); }
+    if (ten) { g.fillStyle = 'rgba(58,44,34,0.78)'; g.textAlign = 'right'; g.fillText(hm(t), X(X0 - 2), Y(t)); g.textAlign = 'left'; g.fillText(hm(t), X(X0 + SPAN + 2), Y(t)); }
   }
-  g.strokeStyle = rt.ink; g.globalAlpha = 0.9; g.lineJoin = 'round'; g.lineCap = M ? 'butt' : 'round';   // スジ
+  g.strokeStyle = rt.ink; g.globalAlpha = 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ
   for (const tr of tripsNow()) {
     if (tr.t1 < t0 - 60 || tr.t0 > t1 + 60) continue;
-    g.lineWidth = (M ? (tr.ex ? 0.1 : 0.062) / upm : tr.ex ? 0.3 : 0.15) * p; g.beginPath();
-    if (M) {                                            // 輪: 走っている区間だけを太く刷り、停車は細い線でつなぐ（停車の線は半径の向きになり、太いと目立ちすぎる）
-      for (let i = 0; i + 1 < tr.km.length; i++) { g.moveTo(X(rt.x(tr.km[i])), Y(tr.dep[i])); g.lineTo(X(rt.x(tr.km[i + 1])), Y(tr.arr[i + 1])); }
-      g.stroke(); g.lineWidth = 0.05 * p; g.beginPath();
-      for (let i = 0; i < tr.km.length; i++) if (tr.dep[i] !== tr.arr[i]) { const x = X(rt.x(tr.km[i])); g.moveTo(x, Y(tr.arr[i])); g.lineTo(x, Y(tr.dep[i])); }
-      g.stroke(); continue;
-    }
+    g.lineWidth = (tr.ex ? 0.3 : 0.15) * p; g.beginPath();
     for (let i = 0; i < tr.km.length; i++) {
       const x = X(rt.x(tr.km[i]));
       if (i === 0) g.moveTo(x, Y(tr.arr[i])); else g.lineTo(x, Y(tr.arr[i]));
@@ -123,10 +116,9 @@ function printTile(tile, idx) {
     g.stroke();
   }
   g.globalAlpha = 1;
-  const cr = (M ? 0.4 / upm : 0.7) * p;
-  for (const [y0, y1] of [[0, cr], [Hh, Hh - cr]]) {                            // 蛇腹の折り目の陰
+  for (const [y0, y1] of [[0, 0.7 * p], [Hh, Hh - 0.7 * p]]) {                            // 蛇腹の折り目の陰
     const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(110,74,40,0.16)'); gr.addColorStop(1, 'rgba(110,74,40,0)');
-    g.fillStyle = gr; g.fillRect(0, Math.min(y0, y1), W, cr);
+    g.fillStyle = gr; g.fillRect(0, Math.min(y0, y1), W, 0.7 * p);
   }
   g.globalCompositeOperation = 'multiply'; g.fillStyle = tile.pat || (tile.pat = g.createPattern(H.paper.sheet, 'repeat')); g.fillRect(0, 0, W, Hh);
   tile.tex.needsUpdate = true;
@@ -146,23 +138,59 @@ function sectorGeo(rin, rout, a0, a1, nr, na, uv) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx);
   return geo;
 }
+const RING_PAD = 12;                                     // 上下の半分それぞれの、前後にはみ出して刷る幅（画素）。貼り分けの境目で隣の色がにじまないように
+function printRingTile(tile, idx) {
+  const rt = RT[S.route], { g, c } = tile, p = TILE_PPU, W = c.width, Hh = c.height, hH = Hh / 2, t0 = idx * TILE_MIN * 60, t1 = t0 + TILE_MIN * 60;
+  const upm = RG.upm(), ym = (hH - 2 * RING_PAD) / TILE_MIN, X = (x) => (x + TILE_W / 2) * p, lw = (w) => w / upm * ym;   // ym: 1分の画素数。lw: 紙の上での太さ→画素（縦は半径に貼られて大きく縮む）
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = SHEET; g.fillRect(0, 0, W, Hh);
+  const trips = tripsNow().filter((tr) => tr.t1 >= t0 - 120 && tr.t0 <= t1 + 120);
+  for (const past of [true, false]) {
+    const off = past ? 0 : hH, Y = (t) => off + RING_PAD + (t - t0) / 60 * ym;
+    g.save(); g.beginPath(); g.rect(0, off, W, hH); g.clip();
+    g.strokeStyle = 'rgba(58,44,34,0.24)'; g.lineWidth = 0.05 * p; g.beginPath();           // 駅の線（中心からの放射線になる）
+    for (const st of rt.r.stops) { g.moveTo(X(rt.x(st[1])), off); g.lineTo(X(rt.x(st[1])), off + hH); } g.stroke();
+    for (let t = Math.ceil(t0 / 300) * 300; t <= t1; t += 300) {                             // 5分・10分・1時間の輪
+      const ten = t % 600 === 0, hour = t % 3600 === 0;
+      g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = lw(hour ? 0.085 : ten ? 0.05 : 0.035);
+      g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(W, Y(t)); g.stroke();
+    }
+    g.strokeStyle = past ? rt.ink : RING_FUTURE; g.globalAlpha = 0.9; g.lineCap = 'butt';   // スジ: 走り終えた時間は路線の色、これからは灰色（平面版と同じ）
+    for (const tr of trips) {
+      g.lineWidth = lw((tr.ex ? 0.1 : 0.062) * (past ? 1 : 0.85)); g.beginPath();           // 走っている区間だけを太く刷り、停車は細い線でつなぐ
+      for (let i = 0; i + 1 < tr.km.length; i++) { g.moveTo(X(rt.x(tr.km[i])), Y(tr.dep[i])); g.lineTo(X(rt.x(tr.km[i + 1])), Y(tr.arr[i + 1])); }
+      g.stroke(); g.lineWidth = 0.05 * p; g.beginPath();
+      for (let i = 0; i < tr.km.length; i++) if (tr.dep[i] !== tr.arr[i]) { const x = X(rt.x(tr.km[i])); g.moveTo(x, Y(tr.arr[i])); g.lineTo(x, Y(tr.dep[i])); }
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+    const cr = lw(0.4);                                                                      // 20分ごとの折り目の陰
+    for (const [y0, y1] of [[Y(t0), Y(t0) + cr], [Y(t1), Y(t1) - cr]]) {
+      const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(110,74,40,0.16)'); gr.addColorStop(1, 'rgba(110,74,40,0)');
+      g.fillStyle = gr; g.fillRect(0, Math.min(y0, y1), W, cr);
+    }
+    g.restore();
+  }
+  g.globalCompositeOperation = 'multiply'; g.fillStyle = tile.pat || (tile.pat = g.createPattern(H.paper.sheet, 'repeat')); g.fillRect(0, 0, W, Hh);
+  tile.tex.needsUpdate = true;
+}
 function updateRing() {                                  // 輪: 20分ごとの紙を輪の帯にして、外（これから）から中心（過去）へ送る
   const upm = RG.upm(), len = TILE_MIN * 60, tA = S.t - (RG.rNow - RG.rIn) / upm * 60, tB = S.t + (RG.rOut - RG.rNow) / upm * 60, want = new Map();
   for (let i = Math.floor(tB / len); i >= Math.floor(tA / len) && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|r${S.ring}|${i}`, i);
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
-  for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx); }
+  for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printRingTile(t, idx); }
   for (const t of free) { t.m.visible = false; t.key = null; }
   if (!RG.cs || RG.csG !== RG.G) {                       // 角度ごとの cos・sin と、紙の横位置
     RG.cs = []; RG.csG = RG.G;
     for (let j = 0; j <= RING_NA; j++) { const x = X0 - 0.3 + (SPAN + 0.6) * j / RING_NA, a = RG.th(x); RG.cs.push([Math.cos(a), Math.sin(a), (x + TILE_W / 2) / TILE_W]); }
   }
   for (const t of tiles) if (t.key) {
-    if (!t.rg) t.rg = sectorGeo(1, 2, 0, 1, 1, RING_NA, (r, f) => [f, 0]);
+    if (!t.rg) t.rg = sectorGeo(1, 2, 0, 1, 3, RING_NA, (r, f) => [f, 0]);   // 輪の帯4本ぶんの頂点: 内の端・「いま」（過去の色）・「いま」（これからの色）・外の端
     const t0 = t.idx * len, ta = Math.max(tA, t0), tb = Math.min(tB, t0 + len);
     if (tb <= ta) { t.m.visible = false; continue; }
-    const ra = RG.r(ta), rb = RG.r(tb), va = 1 - (ta - t0) / len, vb = 1 - (tb - t0) / len, P = t.rg.attributes.position, U = t.rg.attributes.uv;
-    RG.cs.forEach(([c, sn, u], j) => { P.setXYZ(j * 2, ra * c, 0, ra * sn); P.setXYZ(j * 2 + 1, rb * c, 0, rb * sn); U.setXY(j * 2, u, va); U.setXY(j * 2 + 1, u, vb); });
+    const tm = Math.min(tb, Math.max(ta, S.t)), Hh = t.c.height, V = (tt) => 1 - (RING_PAD + (tt - t0) / len * (Hh / 2 - 2 * RING_PAD)) / Hh;
+    const rs = [RG.r(ta), RG.r(tm), RG.r(tm), RG.r(tb)], vs = [V(ta), V(tm), V(tm) - 0.5, V(tb) - 0.5], P = t.rg.attributes.position, U = t.rg.attributes.uv;
+    RG.cs.forEach(([c, sn, u], j) => { for (let i = 0; i < 4; i++) { P.setXYZ(j * 4 + i, rs[i] * c, 0, rs[i] * sn); U.setXY(j * 4 + i, u, vs[i]); } });
     P.needsUpdate = true; U.needsUpdate = true;
     t.m.geometry = t.rg; t.m.frustumCulled = false; t.m.visible = true; t.m.position.set(0, 0, RG.zc); t.m.rotation.set(0, 0, 0);
   }
@@ -214,10 +242,9 @@ function ringDeco() {
     g.fillStyle = 'rgba(46,34,26,0.9)'; g.font = font(0.95 * ppu); g.fillText('これから', mx, Z(RG.rOut + 1.55));
     g.fillStyle = '#c2432c'; g.font = font(0.85 * ppu); g.fillText('いま', mx - 2.6 * ppu, Z(RG.rNow + 0.85));
     paper(deco.rc); }
-  { const { c, g, ppu } = deco.hc, m = c.width / 2;                              // 中心の札: 中心ほど過去
+  { const { c, g, ppu } = deco.hc, m = c.width / 2;                              // 中心の札: 文字は入れず、路線の色の輪だけ
     g.fillStyle = '#f4eddb'; g.fillRect(0, 0, c.width, c.height);
     g.strokeStyle = rt.r.color; g.lineWidth = 0.22 * ppu; g.beginPath(); g.arc(m, m, (hubR - 0.22) * ppu, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = 'rgba(46,34,26,0.9)'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(hubR * 0.52 * ppu); g.fillText('過去', m, m);
     paper(deco.hc); }
 }
 function updateLabels() {                                // 10分ごとの時刻の札。中心に近づくほど切れ目が狭くなるので、札も小さくする
@@ -250,7 +277,7 @@ function applyShape() {                                  // 帯か輪かに合�
   FOCUS[2] = d ? RG.zc + RG.rNow * 0.8 : 3.5 * K;
   if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : 1.25;
   document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.ring));
-  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。糸の上の列車が、いま走っている列車です。` : HOW;
+  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を路線の色、これからを灰色で刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
 }
 
 // ---- 列車: 一枚の厚紙を筒に折った箱。側面に窓と路線色の帯、屋根に進行方向の矢 -----------------------------
