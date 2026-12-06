@@ -38,7 +38,7 @@ h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
     <button data-d="wd" aria-pressed="true">平日</button><button data-d="hd" aria-pressed="false">土休日</button>
   </div>
   <div class="seg" id="coord" role="group" aria-label="座標">
-    <button data-c="grid" aria-pressed="true">直交座標</button><button data-c="polar" aria-pressed="false">極座標</button>
+    <button data-c="grid" aria-pressed="true">直交</button><button data-c="polarT" aria-pressed="false">極（角度＝時間）</button><button data-c="polarS" aria-pressed="false">極（角度＝駅）</button>
   </div>
   <a id="paper" href="papercraft/">紙工作版で見る</a>
 </header>
@@ -113,7 +113,7 @@ const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d'), tip = $('tip');
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 let DATA = [], R = null, trips = [], W = 0, H = 0, dpr = 1;
-const S = { route: 0, day: 'wd', polar: false, t: 8 * 3600, speed: 60, span: 80,
+const S = { route: 0, day: 'wd', coord: 'grid', t: 8 * 3600, speed: 60, span: 80,
   playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
 let dayStart = 0, dayEnd = 86400, trains = [], lastTs = 0;
 
@@ -188,7 +188,7 @@ function geom() {
 
 function draw() {
   if (!R || !W) return;
-  if (S.polar) drawPolar(); else drawGrid();
+  if (S.coord === 'polarT') drawPolar(); else if (S.coord === 'polarS') drawRing(); else drawGrid();
   $('clock').textContent = hm(S.t);
   $('count').firstElementChild.textContent = trains.length;
   if (!seeking) $('seek').value = S.t;   // つまみを押さえている間だけ、再生に追従させない
@@ -371,7 +371,84 @@ function drawPolar() {
   ctx.fillStyle = ink; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.textAlign = 'center';
   const [lx, ly] = P(g.r1 + 24, aN); ctx.fillStyle = bg; ctx.fillRect(lx - 20, ly - 9, 40, 18); ctx.fillStyle = ink; ctx.fillText(hm(S.t), lx, ly);
 }
-// 極座標では、ポインタの角度がそのまま時刻になる（針をつかんで回す）
+// ---- 極座標（角度＝駅、半径＝時間）: 駅を円周に並べ、時間は中心から外へ。「いま」は輪で、列車は輪の上を回る ----
+// 輪の内側（すでに走った時間）は中心へ吸い込まれ、外側（これから）は外から寄ってくる。端のある路線なので、真上に切れ目を空けている
+const RING_GAP = 0.66;                                  // 起点と終点のあいだの切れ目（ラジアン）
+function ringGeom() {
+  const fs = W < 640 ? 10 : 11.5, maxLen = Math.max(...R.stops.map(s => s[0].length));
+  const cx = W / 2, cy = H / 2 + 2, r1 = Math.max(70, Math.min(W / 2, H / 2) - (maxLen * fs + 18)), r0 = r1 * 0.1, rNow = r0 + (r1 - r0) * 0.56;
+  const total = R.stops[R.stops.length - 1][1], pps = (r1 - r0) / (S.span * 60);
+  return { fs, cx, cy, r0, r1, rNow, pps, th: km => -Math.PI / 2 + RING_GAP / 2 + (TAU - RING_GAP) * km / total, r: t => rNow + (t - S.t) * pps };
+}
+function drawRing() {
+  const g = ringGeom(), ink = css('--ink'), sub = css('--sub'), line = css('--line'), grid = css('--grid'), bg = css('--bg');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  const P = (r, a) => [g.cx + r * Math.cos(a), g.cy + r * Math.sin(a)];
+  // 駅の放射線と駅名（放射の向きに書く）
+  ctx.lineWidth = 1; ctx.font = `${g.fs}px "Hiragino Sans","Yu Gothic UI","Noto Sans JP",sans-serif`; ctx.textBaseline = 'middle';
+  let lastA = -9;
+  R.stops.forEach((s, i) => {
+    const a = g.th(s[1]);
+    ctx.strokeStyle = grid; ctx.beginPath(); ctx.moveTo(...P(g.r0, a)); ctx.lineTo(...P(g.r1 + 4, a)); ctx.stroke();
+    if ((a - lastA) * g.r1 >= g.fs + 1.5 || i === R.stops.length - 1) {
+      const flip = Math.cos(a) < 0; ctx.save(); ctx.translate(...P(g.r1 + 9, a)); ctx.rotate(flip ? a + Math.PI : a);
+      ctx.textAlign = flip ? 'right' : 'left'; ctx.fillStyle = sub; ctx.fillText(s[0], 0, 0); ctx.restore(); lastA = a;
+    }
+  });
+  // 時刻の輪と、切れ目に並べる時刻
+  const tA = S.t - (g.rNow - g.r0) / g.pps, tB = S.t + (g.r1 - g.rNow) / g.pps;
+  const step = S.span <= 40 ? 300 : S.span <= 80 ? 600 : S.span <= 160 ? 900 : 1800;
+  ctx.font = '10.5px system-ui,sans-serif'; ctx.textAlign = 'center';
+  for (let t = Math.ceil(tA / step) * step; t <= tB; t += step) {
+    const r = g.r(t); if (r < g.r0 + 8) continue;
+    ctx.strokeStyle = grid; ctx.beginPath(); ctx.arc(g.cx, g.cy, r, 0, TAU); ctx.stroke();
+    if (Math.abs(r - g.rNow) > 13) { const w = ctx.measureText(hm(t)).width; ctx.fillStyle = bg; ctx.fillRect(g.cx - w / 2 - 3, g.cy - r - 7, w + 6, 14); ctx.fillStyle = sub; ctx.fillText(hm(t), g.cx, g.cy - r); }
+  }
+  // スジ: 駅から駅へは、角度を細かく刻んで弧として結ぶ
+  const vis = trips.filter(t => t.t1 >= tA && t.t0 <= tB);
+  const path = t => {
+    ctx.beginPath();
+    for (let i = 0; i < t.km.length; i++) {
+      const a = g.th(t.km[i]), r = g.r(t.arr[i]);
+      if (i === 0) ctx.moveTo(...P(r, a));
+      else { const a0 = g.th(t.km[i - 1]), rp = g.r(t.dep[i - 1]), n = Math.max(1, Math.ceil(Math.abs(a - a0) / 0.045)); for (let j = 1; j <= n; j++) ctx.lineTo(...P(rp + (r - rp) * j / n, a0 + (a - a0) * j / n)); }
+      if (t.dep[i] !== t.arr[i]) ctx.lineTo(...P(g.r(t.dep[i]), a));
+    }
+    ctx.stroke();
+  };
+  const pass = (rIn, rOut, color, alpha, w) => {   // rIn〜rOutの輪の中だけに描く
+    ctx.save(); ctx.beginPath(); ctx.arc(g.cx, g.cy, rOut, 0, TAU); ctx.arc(g.cx, g.cy, rIn, 0, TAU); ctx.clip('evenodd');
+    ctx.strokeStyle = color; ctx.globalAlpha = alpha; ctx.lineJoin = 'round';
+    for (const t of vis) { ctx.lineWidth = t.ex ? w * 2 : w; path(t); }
+    ctx.restore();
+  };
+  pass(g.rNow, g.r1, line, 1, 1);
+  pass(g.r0, g.rNow, R.color, .85, 1.3);
+  // 「いま」の輪（駅のある範囲だけ）と、その時刻
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(g.cx, g.cy, g.rNow, g.th(0), g.th(R.stops[R.stops.length - 1][1])); ctx.stroke();
+  ctx.fillStyle = ink; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(hm(S.t), g.cx, g.cy - g.rNow);
+  // 列車: 輪の接線の向きに置く。外回り（駅の並び順）を輪の外側、逆向きを内側に
+  trains = [];
+  const tw = W < 640 ? 13 : 17, th = W < 640 ? 6.5 : 7.5;
+  for (const t of vis) {
+    if (S.t < t.t0 || S.t > t.t1) continue;
+    let i = 0; while (i < t.arr.length - 1 && t.arr[i + 1] <= S.t) i++;
+    let k, stopped = true, next = i;
+    if (S.t <= t.dep[i] || i === t.arr.length - 1) k = t.km[i];
+    else { const f = (S.t - t.dep[i]) / (t.arr[i + 1] - t.dep[i]); k = t.km[i] + (t.km[i + 1] - t.km[i]) * f; stopped = false; next = i + 1; }
+    const fwd = t.pos[t.pos.length - 1] > t.pos[0], a = g.th(k), [x, y] = P(g.rNow + (t.dir === 0 ? 1 : -1) * (th / 2 + 3.5), a);
+    ctx.save(); ctx.translate(x, y); ctx.rotate(a + Math.PI / 2);
+    ctx.beginPath(); ctx.roundRect(-tw / 2, -th / 2, tw, th, 3);
+    ctx.fillStyle = stopped ? bg : R.color; ctx.fill();
+    ctx.strokeStyle = t.ex ? ink : R.color; ctx.lineWidth = t.ex ? 1.6 : 1.2; ctx.stroke();
+    ctx.fillStyle = stopped ? R.color : bg;
+    const nx = fwd ? tw / 2 - 4.4 : -tw / 2 + 4.4;
+    ctx.beginPath(); ctx.moveTo(nx + (fwd ? 2.2 : -2.2), 0); ctx.lineTo(nx + (fwd ? -1.6 : 1.6), -2.3); ctx.lineTo(nx + (fwd ? -1.6 : 1.6), 2.3); ctx.fill();
+    ctx.restore();
+    trains.push({ x, y, t, stopped, next });
+  }
+}
+// 極座標（角度＝時間）では、ポインタの角度がそのまま時刻になる（針をつかんで回す）
 function polarTime(e) {
   const r = cv.getBoundingClientRect(), g = polarGeom();
   let t = ((Math.atan2(e.clientY - r.top - g.cy, e.clientX - r.left - g.cx) + Math.PI / 2 + TAU) % TAU) / TAU * DAY;
@@ -391,18 +468,22 @@ function frame(ts) {
 
 // 操作
 let drag = null;
-cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, t: S.t, moved: false }; cv.setPointerCapture(e.pointerId); });
+const ringR = e => { const r = cv.getBoundingClientRect(), g = ringGeom(); return Math.hypot(e.clientX - r.left - g.cx, e.clientY - r.top - g.cy); };
+cv.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, r: S.coord === 'polarS' ? ringR(e) : 0, t: S.t, moved: false }; cv.setPointerCapture(e.pointerId); });
 cv.addEventListener('pointermove', e => {
   if (drag) {
     const dy = e.clientY - drag.y;
     if (Math.hypot(e.clientX - drag.x, dy) > 3) drag.moved = true;
-    if (drag.moved) { S.t = S.polar ? polarTime(e) : Math.min(dayEnd, Math.max(dayStart, drag.t - dy / geom().pps)); tip.style.display = 'none'; draw(); }
+    if (drag.moved) {   // 直交: 上下に動かす／角度＝時間: 針を回す／角度＝駅: 内外に動かす（つかんだ時刻がポインタについてくる）
+      S.t = S.coord === 'polarT' ? polarTime(e) : Math.min(dayEnd, Math.max(dayStart, S.coord === 'polarS' ? drag.t - (ringR(e) - drag.r) / ringGeom().pps : drag.t - dy / geom().pps));
+      tip.style.display = 'none'; draw();
+    }
   } else showTip(e);
 });
 cv.addEventListener('pointerup', e => { const d = drag; drag = null; if (d && !d.moved) showTip(e); });
 cv.addEventListener('pointercancel', () => { drag = null; });
 cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
-cv.addEventListener('wheel', e => { e.preventDefault(); S.t = Math.min(dayEnd, Math.max(dayStart, S.t + (S.polar ? e.deltaY * 4 : e.deltaY / geom().pps))); draw(); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); S.t = Math.min(dayEnd, Math.max(dayStart, S.t + (S.coord === 'polarT' ? e.deltaY * 4 : e.deltaY / (S.coord === 'polarS' ? ringGeom() : geom()).pps))); draw(); }, { passive: false });
 
 function showTip(e) {
   const r = cv.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
@@ -421,16 +502,18 @@ function showTip(e) {
 $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
 $('speed').onchange = e => { S.speed = +e.target.value; };
 $('span').onchange = e => { S.span = +e.target.value; draw(); };
-function setCoord(polar) {   // 直交座標と極座標の切り替え。表示範囲の指定は直交座標だけで使う
-  S.polar = polar; document.querySelectorAll('#coord button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.c === 'polar') === polar));
-  $('span').disabled = polar; cv.style.cursor = polar ? 'grab' : 'ns-resize';
-  $('hint').textContent = polar
-    ? '1周が24時間、真上が0時。内から外へ駅が並びます。針までの色のついた部分＝すでに走った区間、灰色＝これからの予定。円盤をドラッグすると針を回せます。'
-    : '線の上＝すでに走った区間、下＝これからの予定。上下にドラッグすると時刻を動かせます。';
-  try { localStorage.setItem('totd-coord', polar ? 'polar' : 'grid'); } catch { /* 保存できない環境では毎回直交座標から */ }
+const HINTS = {
+  grid: '線の上＝すでに走った区間、下＝これからの予定。上下にドラッグすると時刻を動かせます。',
+  polarT: '1周が24時間、真上が0時。内から外へ駅が並びます。針までの色のついた部分＝すでに走った区間、灰色＝これからの予定。円盤をドラッグすると針を回せます。',
+  polarS: '円周に駅、中心から外へ時間。太い輪が「いま」で、輪の内側＝すでに走った区間、外側＝これからの予定。内外にドラッグすると時刻を動かせます。',
+};
+function setCoord(c) {   // 座標の切り替え。表示範囲の指定は、1日全体を見せる「角度＝時間」では使わない
+  S.coord = HINTS[c] ? c : 'grid'; document.querySelectorAll('#coord button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.coord));
+  $('span').disabled = S.coord === 'polarT'; cv.style.cursor = S.coord === 'grid' ? 'ns-resize' : 'grab'; $('hint').textContent = HINTS[S.coord];
+  try { localStorage.setItem('totd-coord', S.coord); } catch { /* 保存できない環境では毎回直交座標から */ }
   draw();
 }
-$('coord').onclick = e => { const c = e.target.dataset.c; if (c) setCoord(c === 'polar'); };
+$('coord').onclick = e => { const c = e.target.dataset.c; if (c) setCoord(c); };
 $('seek').oninput = e => { S.t = +e.target.value; draw(); };
 let seeking = false;
 $('seek').addEventListener('pointerdown', () => { seeking = true; });
@@ -464,7 +547,7 @@ fetch('data.json').then(r => r.json()).then(d => {
     $('routes').append(b);
   });
   S.route = 2; readHash(); goNow(); resize();
-  try { if (localStorage.getItem('totd-coord') === 'polar') setCoord(true); } catch { /* 既定のまま */ } requestAnimationFrame(ts => { lastTs = ts; frame(ts); });
+  try { const c = localStorage.getItem('totd-coord'); if (c && c !== 'grid') setCoord(c === 'polar' ? 'polarT' : c); } catch { /* 既定のまま */ } requestAnimationFrame(ts => { lastTs = ts; frame(ts); });
 }).catch(() => { $('msg').textContent = '時刻表を読み込めませんでした。'; });
 })();
 </script>
