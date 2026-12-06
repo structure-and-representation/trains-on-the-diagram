@@ -216,7 +216,7 @@ const ringG = new THREE.Group(); ringG.visible = false; H.scene.add(ringG);
 let deco = null, decoKey = '';
 const LABELS = 22, labelBg = '#f8f3e4';
 function ringDeco() {
-  const rt = RT[S.route], hw = RG.G / 2 - 0.04, rMin = RG.rIn - 0.4, rMax = RG.rB + 1.9, bw = 2 * rMax * Math.sin(hw), z0 = rMin * Math.cos(hw), bh = rMax - z0, hubR = RG.rIn - 0.12;
+  const rt = RT[S.route], hw = RG.G / 2 - 0.04, rMin = RG.rIn - 0.4, rMax = RG.rB + 0.7, bw = 2 * rMax * Math.sin(hw), z0 = rMin * Math.cos(hw), bh = rMax - z0, hubR = RG.rIn - 0.12;
   const card = (w, h, ppu) => { const c = document.createElement('canvas'); c.width = Math.round(w * ppu); c.height = Math.round(h * ppu); const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; return { c, g: c.getContext('2d'), tex, ppu }; };
   const flat = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true; return m; };
   if (!deco || deco.R !== RG.rB) {
@@ -234,12 +234,10 @@ function ringDeco() {
   const key = `${S.route}|${RG.rB}`; if (key === decoKey) return; decoKey = key;
   const font = (px, w = 700) => `${w} ${px}px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif`;
   const paper = (q) => { q.g.globalCompositeOperation = 'multiply'; q.g.fillStyle = q.g.createPattern(H.paper.sheet, 'repeat'); q.g.fillRect(0, 0, q.c.width, q.c.height); q.g.globalCompositeOperation = 'source-over'; q.tex.needsUpdate = true; };
-  { const { c, g, ppu } = deco.rc, mx = c.width / 2, Z = (r) => (r - z0) * ppu;   // 切れ目の台紙: 外の端に「これから」、糸の脇に「いま」
+  { const { c, g, ppu } = deco.rc, mx = c.width / 2, Z = (r) => (r - z0) * ppu;   // 切れ目の台紙: 文字は入れず、外の端に路線の色の帯だけ
     g.fillStyle = '#efe7d3'; g.fillRect(0, 0, c.width, c.height);
     g.strokeStyle = rt.r.color; g.lineWidth = 0.5 * ppu; g.beginPath(); g.arc(mx, Z(0), (rMax - 0.25) * ppu, 0, Math.PI * 2); g.stroke();
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = 'rgba(46,34,26,0.9)'; g.font = font(0.95 * ppu); g.fillText('これから', mx, Z(RG.rOut + 1.55));
-    g.fillStyle = '#c2432c'; g.font = font(0.85 * ppu); g.fillText('いま', mx - 2.6 * ppu, Z(RG.rNow + 0.85));
     paper(deco.rc); }
   { const { c, g, ppu } = deco.hc, m = c.width / 2;                              // 中心の札: 文字は入れず、路線の色の輪だけ
     g.fillStyle = '#f4eddb'; g.fillRect(0, 0, c.width, c.height);
