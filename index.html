@@ -104,7 +104,7 @@ footer a{color:inherit}
   <span class="lg"><svg width="22" height="10"><rect x="1" y="1" width="18" height="8" rx="3" fill="currentColor"/></svg>走行中</span>
   <span class="lg"><svg width="22" height="10"><rect x="1.5" y="1.5" width="17" height="7" rx="3" fill="none" stroke="currentColor"/></svg>停車中</span>
   <span class="lg"><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="currentColor" stroke-width="2.4"/></svg>通過駅のある列車</span>
-  <span id="hint">線の上＝すでに走った区間、下＝これからの予定。上下にドラッグすると時刻を動かせます。</span>
+  <span id="hint">線の上の薄い線＝すでに走った区間、下の濃い線＝これからの予定。上下にドラッグすると時刻を動かせます。</span>
   <span>このページは、以下の著作物を改変して利用しています。東京都交通局・公共交通オープンデータ協議会、<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>（2026年11月20日版）、<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">クリエイティブ・コモンズ・ライセンス 表示4.0国際</a>。駅の間隔は緯度経度からの直線距離。</span>
 </footer>
 
@@ -230,7 +230,7 @@ function drawGrid() {
     if (Math.abs(y - g.nowY) > 12) { ctx.fillStyle = sub; ctx.fillText(hm(t), g.L - 10, y); }
   }
 
-  // スジ（列車の線）。現在より上は路線色、下は予定として灰色
+  // スジ（列車の線）。どちらも路線色で、現在より上（すでに走った区間）は薄く、下（これから）は濃く
   const vis = trips.filter(t => t.t1 >= tA && t.t0 <= tB);
   const path = (t) => {
     ctx.beginPath();
@@ -247,8 +247,8 @@ function drawGrid() {
     for (const t of vis) { ctx.lineWidth = t.ex ? w * 2 : w; path(t); }
     ctx.restore();
   };
-  pass(g.nowY, H, line, 1, 1);
-  pass(g.top, g.nowY, R.color, .85, 1.3);
+  pass(g.nowY, H, R.color, .9, 1.3);
+  pass(g.top, g.nowY, R.color, .3, 1);
 
   // 現在時刻の線（上り・下りの2本の線路に見立てる）
   ctx.strokeStyle = ink; ctx.lineWidth = 1.5;
@@ -279,7 +279,7 @@ function drawGrid() {
 }
 
 // ---- 極座標: 角度が時間（1周で24時間、真上が0時、時計回り）、半径が駅。1日ぶんのスジを1枚の円盤に描く ----
-// 「いま」は時計の針で、列車は針の上を内外に動く。針より前（すでに走った時間）は路線色、あとは灰色
+// 「いま」は時計の針で、列車は針の上を内外に動く。スジはどちらも路線色で、針より前（すでに走った時間）は薄く、あとは濃く
 const DAY = 86400, TAU = Math.PI * 2;
 const ang = t => (t % DAY) / DAY * TAU - Math.PI / 2;
 function polarGeom() {
@@ -288,7 +288,7 @@ function polarGeom() {
   return { cx, cy, r0, r1, r: km => r0 + (r1 - r0) * km / total, aGap: ang(gapMid + DAY) };
 }
 let layers = { key: '' };
-function polarLayers(g, colors) {   // スジは1日ぶんで変わらないので、灰色と路線色の2枚を先に描いておく
+function polarLayers(g, colors) {   // スジは1日ぶんで変わらないので、濃い色と薄い色の2枚を先に描いておく
   const key = [S.route, S.day, W, H, dpr, R.color, colors.line, dayStart].join('|');
   if (layers.key === key) return layers;
   const make = (color, alpha, w) => {
@@ -305,7 +305,7 @@ function polarLayers(g, colors) {   // スジは1日ぶんで変わらないの�
     }
     return c;
   };
-  return (layers = { key, future: make(colors.line, 0.9, 0.6), past: make(R.color, 0.9, 0.75) });
+  return (layers = { key, future: make(R.color, 0.9, 0.75), past: make(R.color, 0.3, 0.6) });
 }
 function drawPolar() {
   const g = polarGeom(), ink = css('--ink'), sub = css('--sub'), line = css('--line'), grid = css('--grid'), bg = css('--bg');
@@ -323,11 +323,11 @@ function drawPolar() {
     const da = Math.abs(Math.atan2(Math.sin(a - g.aGap), Math.cos(a - g.aGap)));
     if (big && da > 0.2) { ctx.fillStyle = sub; ctx.fillText(h + ':00', ...P(g.r1 + 20, a)); }
   }
-  // スジ: 灰色の全体の上に、針より前の扇形だけ路線色を重ねる
+  // スジ: 濃い色の全体の上に、針より前の扇形だけ薄い色に置き換える
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.future, 0, 0);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.save(); ctx.beginPath(); ctx.moveTo(g.cx, g.cy); ctx.arc(g.cx, g.cy, g.r1 + 4, ang(dayStart), ang(dayStart) + (S.t - dayStart) / DAY * TAU); ctx.closePath(); ctx.clip();
-  ctx.fillStyle = bg; ctx.fill();   // 灰色を消してから路線色を置く（重ね塗りで濁らせない）
+  ctx.fillStyle = bg; ctx.fill();   // 濃い色を消してから薄い色を置く
   ctx.strokeStyle = grid; ctx.lineWidth = 1; for (const s of R.stops) { ctx.beginPath(); ctx.arc(g.cx, g.cy, g.r(s[1]), 0, TAU); ctx.stroke(); }
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(L.past, 0, 0); ctx.restore();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -423,8 +423,8 @@ function drawRing() {
     for (const t of vis) { ctx.lineWidth = t.ex ? w * 2 : w; path(t); }
     ctx.restore();
   };
-  pass(g.rNow, g.r1, line, 1, 1);
-  pass(g.r0, g.rNow, R.color, .85, 1.3);
+  pass(g.rNow, g.r1, R.color, .9, 1.3);
+  pass(g.r0, g.rNow, R.color, .3, 1);
   // 「いま」の輪（駅のある範囲だけ）と、その時刻
   ctx.strokeStyle = ink; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(g.cx, g.cy, g.rNow, g.th(0), g.th(R.stops[R.stops.length - 1][1])); ctx.stroke();
   ctx.fillStyle = ink; ctx.font = 'bold 12px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.fillText(hm(S.t), g.cx, g.cy - g.rNow);
@@ -504,9 +504,9 @@ $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.pl
 $('speed').onchange = e => { S.speed = +e.target.value; };
 $('span').onchange = e => { S.span = +e.target.value; draw(); };
 const HINTS = {
-  grid: '線の上＝すでに走った区間、下＝これからの予定。上下にドラッグすると時刻を動かせます。',
-  polarT: '1周が24時間、真上が0時。内から外へ駅が並びます。針までの色のついた部分＝すでに走った区間、灰色＝これからの予定。円盤をドラッグすると針を回せます。',
-  polarS: '円周に駅、中心から外へ時間。太い輪が「いま」で、輪の内側＝すでに走った区間、外側＝これからの予定。内外にドラッグすると時刻を動かせます。',
+  grid: '線の上の薄い線＝すでに走った区間、下の濃い線＝これからの予定。上下にドラッグすると時刻を動かせます。',
+  polarT: '1周が24時間、真上が0時。内から外へ駅が並びます。針までの薄い線＝すでに走った区間、濃い線＝これからの予定。円盤をドラッグすると針を回せます。',
+  polarS: '円周に駅、中心から外へ時間。太い輪が「いま」で、輪の内側の薄い線＝すでに走った区間、外側の濃い線＝これからの予定。内外にドラッグすると時刻を動かせます。',
 };
 function setCoord(c) {   // 座標の切り替え。表示範囲の指定は、1日全体を見せる「角度＝時間」では使わない
   S.coord = HINTS[c] ? c : 'grid'; document.querySelectorAll('#coord button').forEach(b => b.setAttribute('aria-pressed', b.dataset.c === S.coord));
