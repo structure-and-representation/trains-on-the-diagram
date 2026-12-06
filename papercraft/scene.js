@@ -276,7 +276,7 @@ function applyShape() {                                  // 帯か輪かに合�
   FOCUS[2] = d ? RG.zc + RG.rNow * 0.8 : 3.5 * K;
   if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : 1.25;
   document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.ring));
-  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を薄く、これからを濃く刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
+  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ2時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を薄く、これからを濃く刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
 }
 
 // ---- 列車: 一枚の厚紙を筒に折った箱。側面に窓と路線色の帯、屋根に進行方向の矢 -----------------------------
@@ -520,12 +520,12 @@ function setAll() {
 const refresh = () => (S.all ? setAll() : setRoute());
 // 選んでいる路線をURLに反映する（#all, #shinjuku など）。URLを開いたとき・書き換えたときは、その路線を表示する
 const SLUGS = ['asakusa', 'mita', 'shinjuku', 'oedo', 'nippori-toneri', 'sakura-tram'];
-const slugNow = () => (S.all ? (S.map ? 'map' : 'all') : SLUGS[S.route] + (S.ring ? `-${S.ring / 60}h` : ''));   // 輪は #shinjuku-2h のように
+const slugNow = () => (S.all ? (S.map ? 'map' : 'all') : SLUGS[S.route] + (S.ring ? '-ring' : ''));   // 輪は #shinjuku-ring のように（以前の -2h / -3h も輪として開く）
 function readHash() {
   const h = location.hash.slice(1); if (h === slugNow()) return false;
   if (h === 'all' || h === 'map') { S.all = true; S.map = h === 'map'; return true; }
-  const m = /^(.*?)(?:-([23])h)?$/.exec(h), i = SLUGS.indexOf(m[1]); if (i < 0) return false;
-  S.all = false; S.route = i; S.ring = m[2] ? m[2] * 60 : 0; return true;
+  const m = /^(.*?)(?:-(ring|[23]h))?$/.exec(h), i = SLUGS.indexOf(m[1]); if (i < 0) return false;
+  S.all = false; S.route = i; S.ring = m[2] ? 120 : 0; return true;
 }
 function writeHash() {
   if (location.hash.slice(1) !== slugNow()) history.replaceState(null, '', '#' + slugNow());
