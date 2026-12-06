@@ -44,7 +44,6 @@ const H = createHarness({
 // 画面の形（横長・縦長）と上下の操作の札の大きさから、H.start() のあとで決める値
 // 輪（角度＝駅、半径＝時間）の寸法。駅は手前の切れ目の左から時計回りに並べ、時間は中心（過去）から外（これから）へとる
 // rIn〜rOut が時刻表の紙、rNow が「いま」の糸の輪、rB が駅名標を立てる半径、G が手前の切れ目の角度、zc が輪の中心
-const RING_FUTURE = '#958b7e';                           // 輪で、これからの時間のスジに使う灰色
 const RG = { rB: 28, rOut: 26.8, rIn: 3.2, rNow: 16.4, zc: -3, G: 0.5, k: 1.1, far: 0.22,
   th: (x) => Math.PI / 2 + RG.G / 2 + (2 * Math.PI - RG.G) * (x - X0) / SPAN,
   upm: () => (RG.rOut - RG.rIn) / S.ring,                                    // 1分が半径いくつぶんか（S.ring は半径にとる時間の幅、分）
@@ -154,9 +153,9 @@ function printRingTile(tile, idx) {
       g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = lw(hour ? 0.085 : ten ? 0.05 : 0.035);
       g.beginPath(); g.moveTo(0, Y(t)); g.lineTo(W, Y(t)); g.stroke();
     }
-    g.strokeStyle = past ? rt.ink : RING_FUTURE; g.globalAlpha = 0.9; g.lineCap = 'butt';   // スジ: 走り終えた時間は路線の色、これからは灰色（平面版と同じ）
+    g.strokeStyle = rt.ink; g.globalAlpha = past ? 0.3 : 0.95; g.lineCap = 'butt';   // スジ: どちらも路線の色。走り終えた時間は薄く、これからは濃く
     for (const tr of trips) {
-      g.lineWidth = lw((tr.ex ? 0.1 : 0.062) * (past ? 1 : 0.85)); g.beginPath();           // 走っている区間だけを太く刷り、停車は細い線でつなぐ
+      g.lineWidth = lw((tr.ex ? 0.1 : 0.062) * (past ? 0.85 : 1)); g.beginPath();           // 走っている区間だけを太く刷り、停車は細い線でつなぐ
       for (let i = 0; i + 1 < tr.km.length; i++) { g.moveTo(X(rt.x(tr.km[i])), Y(tr.dep[i])); g.lineTo(X(rt.x(tr.km[i + 1])), Y(tr.arr[i + 1])); }
       g.stroke(); g.lineWidth = 0.05 * p; g.beginPath();
       for (let i = 0; i < tr.km.length; i++) if (tr.dep[i] !== tr.arr[i]) { const x = X(rt.x(tr.km[i])); g.moveTo(x, Y(tr.arr[i])); g.lineTo(x, Y(tr.dep[i])); }
@@ -277,7 +276,7 @@ function applyShape() {                                  // 帯か輪かに合�
   FOCUS[2] = d ? RG.zc + RG.rNow * 0.8 : 3.5 * K;
   if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : 1.25;
   document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.ring));
-  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を路線の色、これからを灰色で刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
+  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を薄く、これからを濃く刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
 }
 
 // ---- 列車: 一枚の厚紙を筒に折った箱。側面に窓と路線色の帯、屋根に進行方向の矢 -----------------------------
