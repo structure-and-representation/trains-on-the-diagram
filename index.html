@@ -22,6 +22,7 @@ button,select,input{font:inherit;color:inherit}
 header{padding:10px 16px 8px;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;border-bottom:1px solid var(--grid)}
 h1{font-size:15px;font-weight:700;margin:0;letter-spacing:.04em}
 h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
+#paper{margin-left:auto;font-size:12px;color:var(--sub)}
 .chips{display:flex;flex-wrap:wrap;gap:4px}
 .chips button{border:1px solid var(--line);background:none;border-radius:999px;padding:3px 11px;font-size:12.5px;cursor:pointer;display:flex;align-items:center;gap:6px}
 .chips button i{width:9px;height:9px;border-radius:50%;display:inline-block}
@@ -36,6 +37,7 @@ h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
   <div class="seg" id="days" role="group" aria-label="ダイヤ">
     <button data-d="wd" aria-pressed="true">平日</button><button data-d="hd" aria-pressed="false">土休日</button>
   </div>
+  <a id="paper" href="papercraft/">紙工作版で見る</a>
 </header>
 
 <style>
@@ -133,6 +135,7 @@ function readHash() { const i = SLUGS.indexOf(location.hash.slice(1)); if (i < 0
 addEventListener('hashchange', () => { if (DATA.length && readHash()) setRoute(); });
 function setRoute() {
   if (location.hash.slice(1) !== SLUGS[S.route]) history.replaceState(null, '', '#' + SLUGS[S.route]);
+  $('paper').href = 'papercraft/#' + SLUGS[S.route];   // 紙工作版へのリンクも、同じ路線で開く
   R = DATA[S.route];
   // 土曜だけのダイヤがある路線（都電）は「平日／土曜／休日」、ほかは「平日／土休日」
   const key = S.day === 'sa' && !R.sa ? 'hd' : S.day;
