@@ -72,6 +72,7 @@
   <h1>走るダイヤグラム<small>紙工作版</small></h1>
   <div class="tabs group" id="layout" role="group" aria-label="全路線"><span>全路線</span><button data-m="rows" aria-pressed="false">並べる</button><button data-m="map" aria-pressed="false">地図</button></div>
   <div class="tabs group" id="routes" role="group" aria-label="1路線"><span>1路線</span></div>
+  <div class="tabs group" id="shape" role="group" aria-label="時刻表の紙の形"><span>紙の形</span><button data-d="0" aria-pressed="true">帯</button><button data-d="120" aria-pressed="false">円盤 1周2時間</button><button data-d="180" aria-pressed="false">円盤 1周3時間</button></div>
   <a id="flat" href="../">平面の図で見る</a>
 </div>
 <div id="msg">読み込み中です。時刻表と列車を用意しています…</div>
@@ -95,7 +96,7 @@
   <button id="now">いまの時刻へ</button>
   <span class="tabs" role="group" aria-label="音"><button id="sfx" aria-pressed="true">効果音</button></span>
   <span id="count">走行中 <b>–</b> 本</span>
-  <div id="credit">時刻表の紙が手前から奥へ流れ、赤い糸が「いま」。手前がこれから、奥が走り終えた時間です。糸の上の列車が、いま走っている列車です。列車をクリックすると、その列車を追いかけます。「全路線」では、6路線のいまを実距離の比率で並べるか、地図の形に置いて見られます（地図は駅と駅を直線で結んだものです）。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。地図の水域は<a href="https://maps.gsi.go.jp/development/vt.html" target="_blank" rel="noopener">国土地理院ベクトルタイル</a>を加工。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
+  <div id="credit"><span id="how">時刻表の紙が手前から奥へ流れ、赤い糸が「いま」。手前がこれから、奥が走り終えた時間です。糸の上の列車が、いま走っている列車です。列車をクリックすると、その列車を追いかけます。</span>「全路線」では、6路線のいまを実距離の比率で並べるか、地図の形に置いて見られます（地図は駅と駅を直線で結んだものです）。 東京都交通局・公共交通オープンデータ協議会「<a href="https://ckan.odpt.org/dataset/train-toei" target="_blank" rel="noopener">東京都交通局 鉄道関連情報</a>」を改変して利用（<a href="https://creativecommons.org/licenses/by/4.0/deed.ja" target="_blank" rel="noopener">CC BY 4.0</a>）。地図の水域は<a href="https://maps.gsi.go.jp/development/vt.html" target="_blank" rel="noopener">国土地理院ベクトルタイル</a>を加工。紙の表現は <a href="https://github.com/xikhar/papercraft" target="_blank" rel="noopener">xikhar/papercraft</a>（MIT）。</div>
 </div>
 <script>
   // ページ本体と scene.js の版がずれないように、ページの更新日時を付けて読み込む（古い scene.js がブラウザに残るのを避ける）
