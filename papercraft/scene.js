@@ -23,7 +23,7 @@ const $ = (id) => document.getElementById(id);
 const DATA = await (await fetch('../data.json')).json();
 const WATER = await fetch('./water.json').then((r) => r.json()).catch(() => []);   // 海・川・湖の面（国土地理院ベクトルタイルから。経度・緯度）
 const HOLIDAYS = ['2026-11-23', '2027-01-01', '2027-01-11', '2027-02-11', '2027-02-23'];   // GTFSのcalendar_dates
-const S = { all: false, map: false, disk: 0, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
+const S = { all: false, map: false, ring: 0, route: 2, day: 'wd', t: 8 * 3600, speed: 60, playing: !matchMedia('(prefers-reduced-motion:reduce)').matches };
 
 // ---- 世界の寸法（1単位 = 1分 = 紙の上の約1cm）---------------------------------------------------------------
 const SPAN = 60, X0 = -SPAN / 2;            // 路線の全長を横60単位に収める
@@ -33,7 +33,7 @@ const aspect = innerWidth / innerHeight, FOV = 26;
 const DIST = Math.min(180, Math.max(84, (SPAN + 22) / (2 * Math.tan(FOV * Math.PI / 360) * Math.max(1, aspect))));   // 路線の全長が画面に入る距離（レンズは短辺基準）
 const K = DIST / 66;
 
-const FOCUS = [0, 0.6, 3.5 * K];           // レンズのピントを合わせる点（円盤のときは針の上へ移す）
+const FOCUS = [0, 0.6, 3.5 * K];           // レンズのピントを合わせる点（輪のときは手前の「いま」の糸のあたりへ移す）
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
   view: { pitch: 40, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: FOCUS,
@@ -42,10 +42,14 @@ const H = createHarness({
     haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
 });
 // 画面の形（横長・縦長）と上下の操作の札の大きさから、H.start() のあとで決める値
-// 円盤（1周＝2時間・3時間）の寸法。R0〜R1 が始発駅〜終着駅、zc が円盤の中心、sr は帯の横幅に対する縮尺
-const DK = { R1: 26, R0: 5.7, zc: -5, sr: 0.34, k: 0.65, bs: 0.62, rOut: 30, rIn: 5, gap: 7 * Math.PI / 180, far: 0.75,
-  r: (x) => DK.R0 + (x - X0) * DK.sr,
-  fit(R1, zc) { Object.assign(DK, { R1, zc, R0: R1 * 0.22, sr: R1 * 0.78 / SPAN, k: 1.6 * R1 * 0.78 / SPAN, bs: 0.85 * R1 / 27 }); DK.rIn = DK.R0 - 1.4 * DK.sr; DK.rOut = R1 * 1.095; } };
+// 輪（角度＝駅、半径＝時間）の寸法。駅は手前の切れ目の左から時計回りに並べ、時間は中心（過去）から外（これから）へとる
+// rIn〜rOut が時刻表の紙、rNow が「いま」の糸の輪、rB が駅名標を立てる半径、G が手前の切れ目の角度、zc が輪の中心
+const RG = { rB: 28, rOut: 26.8, rIn: 3.2, rNow: 16.4, zc: -3, G: 0.5, k: 1.1, far: 0.22,
+  th: (x) => Math.PI / 2 + RG.G / 2 + (2 * Math.PI - RG.G) * (x - X0) / SPAN,
+  upm: () => (RG.rOut - RG.rIn) / S.ring,                                    // 1分が半径いくつぶんか（S.ring は半径にとる時間の幅、分）
+  r: (t) => RG.rNow + (t - S.t) / 60 * RG.upm(),
+  at(x, r) { const a = RG.th(x); return { x: r * Math.cos(a), z: RG.zc + r * Math.sin(a), dx: -Math.sin(a), dz: Math.cos(a), sx: x }; },
+  fit(rB, zc) { RG.rB = rB; RG.zc = zc; RG.rOut = rB - 1.2; RG.rIn = RG.rOut * 0.12; RG.rNow = RG.rIn + (RG.rOut - RG.rIn) * 0.56; RG.k = Math.min(1.25, (2 * Math.PI - RG.G) * RG.rNow / SPAN * 0.7); } };
 let BOARD_Z = 18 * K, FUT_MIN = 30 * K, PAST_MIN = 90;   // 駅名標を立てるz、手前・奥に見えている時間（分）
 H.printGround(({ washes }) => washes(['#dfddd3', '#d8d5c9', '#e5e3da']));
 
@@ -89,25 +93,28 @@ const tiles = Array.from({ length: POOL }, () => {
 function printTile(tile, idx) {
   const rt = RT[S.route], { g, c } = tile, p = TILE_PPU, W = c.width, Hh = c.height, t0 = idx * TILE_MIN * 60, t1 = t0 + TILE_MIN * 60;
   const X = (x) => (x + TILE_W / 2) * p, Y = (t) => (t - t0) / 60 * p;       // 紙の奥（上）ほど前の時刻
-  const T = S.disk, st = T ? DK.R1 * 1.05 * 2 * Math.PI / T : 1;             // 円盤: 外周で、1分が弧の長さいくつになるか
+  const M = S.ring, upm = M ? RG.upm() : 1;                                 // 輪: 紙は横を円周に、縦（時間）を半径に貼る。縦が大きく縮むので、線の太さをその分だけ太く刷る
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = SHEET; g.fillRect(0, 0, W, Hh);
-  g.strokeStyle = T ? 'rgba(58,44,34,0.2)' : 'rgba(58,44,34,0.15)'; g.lineWidth = (T ? 0.14 : 0.05) * p; g.beginPath();   // 駅の縦罫（円盤では同心円になる）
+  g.strokeStyle = M ? 'rgba(58,44,34,0.24)' : 'rgba(58,44,34,0.15)'; g.lineWidth = 0.05 * p; g.beginPath();   // 駅の縦罫（輪では中心からの放射線になる）
   for (const s of rt.r.stops) { g.moveTo(X(rt.x(s[1])), 0); g.lineTo(X(rt.x(s[1])), Hh); } g.stroke();
   g.textBaseline = 'middle'; g.font = `600 ${1.2 * p}px Georgia, "Times New Roman", serif`;
   for (let t = Math.ceil(t0 / 300) * 300; t <= t1; t += 300) {                             // 5分・10分・1時間の横罫と時刻
     const ten = t % 600 === 0, hour = t % 3600 === 0;
-    g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = (hour ? 0.11 : 0.06) * p;
+    g.strokeStyle = `rgba(58,44,34,${hour ? 0.5 : ten ? 0.28 : 0.13})`; g.lineWidth = (M ? (hour ? 0.085 : ten ? 0.05 : 0.035) / upm : hour ? 0.11 : 0.06) * p;
     g.beginPath(); g.moveTo(X(X0 - 1.4), Y(t)); g.lineTo(X(X0 + SPAN + 1.4), Y(t)); g.stroke();
-    if (ten && T) {                                     // 円盤: 時刻は外周に沿って刷る。手前の半周（これから）で頭が円盤の中心を向き、正しい向きで読める
-      const hw = (hour ? 0.05 : 0.042) * DK.R1;          // 字の高さ（紙の上の単位）。紙は横を半径の縮尺、縦を弧の長さに引き伸ばして貼るので、その逆数をかけて刷る
-      g.save(); g.translate(X(X0 + SPAN + (0.028 * DK.R1 + hw / 2) / DK.sr), Y(t)); g.scale(1 / DK.sr, 1 / st); g.rotate(-Math.PI / 2);
-      g.font = `${hour ? 700 : 600} ${hw * p}px Georgia, "Times New Roman", serif`; g.fillStyle = hour ? 'rgba(58,44,34,0.95)' : 'rgba(58,44,34,0.72)'; g.textAlign = 'center'; g.fillText(hm(t), 0, 0); g.restore();
+    if (M) { /* 輪: 時刻は紙に刷らず、手前の切れ目に札で置く */
     } else if (ten) { g.fillStyle = 'rgba(58,44,34,0.78)'; g.textAlign = 'right'; g.fillText(hm(t), X(X0 - 2), Y(t)); g.textAlign = 'left'; g.fillText(hm(t), X(X0 + SPAN + 2), Y(t)); }
   }
-  g.strokeStyle = rt.ink; g.globalAlpha = 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ
+  g.strokeStyle = rt.ink; g.globalAlpha = 0.9; g.lineJoin = 'round'; g.lineCap = M ? 'butt' : 'round';   // スジ
   for (const tr of tripsNow()) {
     if (tr.t1 < t0 - 60 || tr.t0 > t1 + 60) continue;
-    g.lineWidth = (tr.ex ? 0.3 : 0.15) * (T ? 1.7 : 1) * p; g.beginPath();
+    g.lineWidth = (M ? (tr.ex ? 0.1 : 0.062) / upm : tr.ex ? 0.3 : 0.15) * p; g.beginPath();
+    if (M) {                                            // 輪: 走っている区間だけを太く刷り、停車は細い線でつなぐ（停車の線は半径の向きになり、太いと目立ちすぎる）
+      for (let i = 0; i + 1 < tr.km.length; i++) { g.moveTo(X(rt.x(tr.km[i])), Y(tr.dep[i])); g.lineTo(X(rt.x(tr.km[i + 1])), Y(tr.arr[i + 1])); }
+      g.stroke(); g.lineWidth = 0.05 * p; g.beginPath();
+      for (let i = 0; i < tr.km.length; i++) if (tr.dep[i] !== tr.arr[i]) { const x = X(rt.x(tr.km[i])); g.moveTo(x, Y(tr.arr[i])); g.lineTo(x, Y(tr.dep[i])); }
+      g.stroke(); continue;
+    }
     for (let i = 0; i < tr.km.length; i++) {
       const x = X(rt.x(tr.km[i]));
       if (i === 0) g.moveTo(x, Y(tr.arr[i])); else g.lineTo(x, Y(tr.arr[i]));
@@ -116,15 +123,16 @@ function printTile(tile, idx) {
     g.stroke();
   }
   g.globalAlpha = 1;
-  for (const [y0, y1] of [[0, 0.7 * p], [Hh, Hh - 0.7 * p]]) {                            // 蛇腹の折り目の陰
+  const cr = (M ? 0.4 / upm : 0.7) * p;
+  for (const [y0, y1] of [[0, cr], [Hh, Hh - cr]]) {                            // 蛇腹の折り目の陰
     const gr = g.createLinearGradient(0, y0, 0, y1); gr.addColorStop(0, 'rgba(110,74,40,0.16)'); gr.addColorStop(1, 'rgba(110,74,40,0)');
-    g.fillStyle = gr; g.fillRect(0, Math.min(y0, y1), W, 0.7 * p);
+    g.fillStyle = gr; g.fillRect(0, Math.min(y0, y1), W, cr);
   }
   g.globalCompositeOperation = 'multiply'; g.fillStyle = tile.pat || (tile.pat = g.createPattern(H.paper.sheet, 'repeat')); g.fillRect(0, 0, W, Hh);
   tile.tex.needsUpdate = true;
 }
-// 円盤の1枚: 20分ぶんの扇形。横（u）が半径、縦（v）が角度。角度の刻みごとに面を並べ、継ぎ目の側は刻み単位で描く範囲を切る
-const SEC_NR = 8, SEC_NA = 24;
+// 扇形・輪の面を作る。横（u）と縦（v）は uv(r, 角度の割合, x, z) で決める
+const RING_NA = 144;
 function sectorGeo(rin, rout, a0, a1, nr, na, uv) {
   const pos = [], uvs = [], nor = [], idx = [];
   for (let j = 0; j <= na; j++) for (let i = 0; i <= nr; i++) {
@@ -138,87 +146,111 @@ function sectorGeo(rin, rout, a0, a1, nr, na, uv) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx);
   return geo;
 }
-function updateDisk() {
-  const T = S.disk, turn = T * 60, hide = turn * DK.gap / (2 * Math.PI), tA = S.t - turn / 2 + hide, tB = S.t + turn / 2 - hide, len = TILE_MIN * 60, want = new Map();
-  for (let i = Math.floor(tA / len); i <= Math.floor(tB / len) && want.size < POOL; i++) want.set(`${S.route}|${dayKey()}|d${T}|${i}`, i);
+function updateRing() {                                  // 輪: 20分ごとの紙を輪の帯にして、外（これから）から中心（過去）へ送る
+  const upm = RG.upm(), len = TILE_MIN * 60, tA = S.t - (RG.rNow - RG.rIn) / upm * 60, tB = S.t + (RG.rOut - RG.rNow) / upm * 60, want = new Map();
+  for (let i = Math.floor(tB / len); i >= Math.floor(tA / len) && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|r${S.ring}|${i}`, i);
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
   for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx); }
   for (const t of free) { t.m.visible = false; t.key = null; }
+  if (!RG.cs || RG.csG !== RG.G) {                       // 角度ごとの cos・sin と、紙の横位置
+    RG.cs = []; RG.csG = RG.G;
+    for (let j = 0; j <= RING_NA; j++) { const x = X0 - 0.3 + (SPAN + 0.6) * j / RING_NA, a = RG.th(x); RG.cs.push([Math.cos(a), Math.sin(a), (x + TILE_W / 2) / TILE_W]); }
+  }
   for (const t of tiles) if (t.key) {
-    if (t.dgT !== T || t.dgR !== DK.R1) {
-      if (t.dg) t.dg.dispose();
-      t.dg = sectorGeo(DK.rIn, DK.rOut, 0, 2 * Math.PI * TILE_MIN / T, SEC_NR, SEC_NA, (r, f) => [((r - DK.R0) / DK.sr + X0 + TILE_W / 2) / TILE_W, 1 - f]);
-      t.dgT = T; t.dgR = DK.R1;
-    }
-    const t0 = t.idx * len, j0 = Math.max(0, Math.ceil((tA - t0) / len * SEC_NA - 0.5)), j1 = Math.min(SEC_NA, Math.floor((tB - t0) / len * SEC_NA + 0.5));
-    t.dg.setDrawRange(j0 * SEC_NR * 6, Math.max(0, j1 - j0) * SEC_NR * 6);
-    t.m.geometry = t.dg; t.m.visible = true; t.m.position.set(0, 0, DK.zc); t.m.rotation.set(0, -(t0 - S.t) / turn * 2 * Math.PI, 0);
+    if (!t.rg) t.rg = sectorGeo(1, 2, 0, 1, 1, RING_NA, (r, f) => [f, 0]);
+    const t0 = t.idx * len, ta = Math.max(tA, t0), tb = Math.min(tB, t0 + len);
+    if (tb <= ta) { t.m.visible = false; continue; }
+    const ra = RG.r(ta), rb = RG.r(tb), va = 1 - (ta - t0) / len, vb = 1 - (tb - t0) / len, P = t.rg.attributes.position, U = t.rg.attributes.uv;
+    RG.cs.forEach(([c, sn, u], j) => { P.setXYZ(j * 2, ra * c, 0, ra * sn); P.setXYZ(j * 2 + 1, rb * c, 0, rb * sn); U.setXY(j * 2, u, va); U.setXY(j * 2 + 1, u, vb); });
+    P.needsUpdate = true; U.needsUpdate = true;
+    t.m.geometry = t.rg; t.m.frustumCulled = false; t.m.visible = true; t.m.position.set(0, 0, RG.zc); t.m.rotation.set(0, 0, 0);
   }
 }
 function updateTiles() {
   if (S.all) return;
-  if (S.disk) return updateDisk();
+  if (S.ring) return updateRing();
   const lo = Math.floor((S.t - PAST_MIN * 60) / (TILE_MIN * 60)), hi = Math.floor((S.t + FUT_MIN * 60) / (TILE_MIN * 60)), want = new Map();
   for (let i = hi; i >= lo && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|${i}`, i);   // 手前（これから）を優先して刷る
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
   for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx); }
   for (const t of free) { t.m.visible = false; t.key = null; }
-  for (const t of tiles) if (t.key) { if (t.m.geometry !== t.pg) { t.m.geometry = t.pg; t.m.rotation.set(-Math.PI / 2, 0, 0); } t.m.visible = true; t.m.position.set(0, 0, zOf((t.idx + 0.5) * TILE_MIN * 60)); }
+  for (const t of tiles) if (t.key) { if (t.m.geometry !== t.pg) { t.m.geometry = t.pg; t.m.frustumCulled = true; t.m.rotation.set(-Math.PI / 2, 0, 0); } t.m.visible = true; t.m.position.set(0, 0, zOf((t.idx + 0.5) * TILE_MIN * 60)); }
 }
 
 // ---- 「いま」の赤い糸 -------------------------------------------------------------------------------------------
 const nowThread = new THREE.Mesh(new THREE.BoxGeometry(SPAN + 5, 0.05, 0.13), paperMaterial({ color: '#c2432c', map: H.paper.map }));
 nowThread.position.set(0, 0.075, NOW_Z); nowThread.receiveShadow = true; H.scene.add(nowThread);
 
-// ---- 円盤の台紙・中心の札・継ぎ目の札 ---------------------------------------------------------------------------
-// 1周ぶんの時刻表を円盤にすると、針の反対側で「半周前」と「半周後」が隣り合う。そこに扇形の札をのせて、継ぎ目であることを示す
-const diskG = new THREE.Group(); diskG.visible = false; H.scene.add(diskG);
+// ---- 輪の台紙・「いま」の糸の輪・中心の札・時刻の札 -------------------------------------------------------------
+// 手前の切れ目に細長い台紙を敷き、その上を10分ごとの時刻の札が、外（これから）から中心（過去）へ流れる
+const ringG = new THREE.Group(); ringG.visible = false; H.scene.add(ringG);
 let deco = null, decoKey = '';
-function diskDeco() {
-  const rt = RT[S.route], T = S.disk, key = `${S.route}|${T}|${DK.R1}`; if (key === decoKey) return; decoKey = key;
+const LABELS = 22, labelBg = '#f8f3e4';
+function ringDeco() {
+  const rt = RT[S.route], hw = RG.G / 2 - 0.04, rMin = RG.rIn - 0.4, rMax = RG.rB + 1.9, bw = 2 * rMax * Math.sin(hw), z0 = rMin * Math.cos(hw), bh = rMax - z0, hubR = RG.rIn - 0.12;
   const card = (w, h, ppu) => { const c = document.createElement('canvas'); c.width = Math.round(w * ppu); c.height = Math.round(h * ppu); const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8; return { c, g: c.getContext('2d'), tex, ppu }; };
-  const hw = 10.5 * Math.PI / 180, wIn = DK.rIn - 0.3, wOut = DK.rOut + 0.5, bw = wOut - wIn * Math.cos(hw), bh = 2 * wOut * Math.sin(hw), hubR = DK.R0 - 0.9;
-  if (!deco || deco.R !== DK.R1) {
-    if (deco) { diskG.clear(); }
-    const base = new THREE.Mesh(new THREE.CircleGeometry(DK.rOut + 0.35, 96), paperMaterial({ color: '#c6bfad', map: H.paper.map }));
-    base.rotation.x = -Math.PI / 2; base.position.y = 0.012; base.receiveShadow = true; base.material.polygonOffset = true; base.material.polygonOffsetFactor = 1; base.material.polygonOffsetUnits = 2;
-    const wc = card(bw, bh, 26), hc = card(hubR * 2, hubR * 2, 40);
-    const wedge = new THREE.Mesh(sectorGeo(wIn, wOut, Math.PI - hw, Math.PI + hw, 4, 8, (r, f, x, z) => [(x + wOut) / bw, 1 - (z + bh / 2) / bh]), paperMaterial({ map: wc.tex }));
-    wedge.position.y = 0.16; wedge.castShadow = true; wedge.receiveShadow = true;
-    const hub = new THREE.Mesh(new THREE.CircleGeometry(hubR, 64), paperMaterial({ map: hc.tex })); hub.rotation.x = -Math.PI / 2; hub.position.y = 0.2; hub.castShadow = true; hub.receiveShadow = true;
-    const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 20), paperMaterial({ color: '#b48a4a' })); pin.position.y = 0.3; pin.castShadow = true;
-    diskG.add(base, wedge, hub, pin); deco = { R: DK.R1, wc, hc };
+  const flat = (geo, mat, y) => { const m = new THREE.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.position.y = y; m.receiveShadow = true; return m; };
+  if (!deco || deco.R !== RG.rB) {
+    ringG.clear();
+    const base = flat(new THREE.CircleGeometry(RG.rOut + 0.35, 128), paperMaterial({ color: '#c6bfad', map: H.paper.map }), 0.012);
+    base.material.polygonOffset = true; base.material.polygonOffsetFactor = 1; base.material.polygonOffsetUnits = 2;
+    const rc = card(bw, bh, 24), hc = card(hubR * 2, hubR * 2, 48);
+    const ruler = new THREE.Mesh(sectorGeo(rMin, rMax, Math.PI / 2 - hw, Math.PI / 2 + hw, 6, 8, (r, f, x, z) => [(x + bw / 2) / bw, 1 - (z - z0) / bh]), paperMaterial({ map: rc.tex }));
+    ruler.position.y = 0.035; ruler.receiveShadow = true;
+    const hub = flat(new THREE.CircleGeometry(hubR, 64), paperMaterial({ map: hc.tex }), 0.05);
+    const thread = new THREE.Mesh(new THREE.TorusGeometry(RG.rNow, 0.06, 6, 200), paperMaterial({ color: '#c2432c', map: H.paper.map })); thread.rotation.x = Math.PI / 2; thread.position.y = 0.1;
+    const labels = Array.from({ length: LABELS }, () => { const q = card(3.1, 1.3, 64), m = flat(new THREE.PlaneGeometry(1, 1), paperMaterial({ map: q.tex }), 0.06); m.visible = false; return Object.assign(q, { m, t: null }); });
+    ringG.add(base, ruler, hub, thread, ...labels.map((q) => q.m)); deco = { R: RG.rB, rc, hc, labels, hw };
   }
-  const half = T === 120 ? '1時間' : '1時間半', font = (px, w = 700) => `${w} ${px}px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif`;
+  const key = `${S.route}|${RG.rB}`; if (key === decoKey) return; decoKey = key;
+  const font = (px, w = 700) => `${w} ${px}px "Hiragino Sans", "Yu Gothic", "Noto Sans JP", sans-serif`;
   const paper = (q) => { q.g.globalCompositeOperation = 'multiply'; q.g.fillStyle = q.g.createPattern(H.paper.sheet, 'repeat'); q.g.fillRect(0, 0, q.c.width, q.c.height); q.g.globalCompositeOperation = 'source-over'; q.tex.needsUpdate = true; };
-  { const { c, g, ppu } = deco.wc, cx = wOut * ppu, cy = c.height / 2;   // 扇形の札: 奥の辺が「半周前」、手前の辺が「半周後」
+  { const { c, g, ppu } = deco.rc, mx = c.width / 2, Z = (r) => (r - z0) * ppu;   // 切れ目の台紙: 外の端に「これから」、糸の脇に「いま」
+    g.fillStyle = '#efe7d3'; g.fillRect(0, 0, c.width, c.height);
+    g.strokeStyle = rt.r.color; g.lineWidth = 0.5 * ppu; g.beginPath(); g.arc(mx, Z(0), (rMax - 0.25) * ppu, 0, Math.PI * 2); g.stroke();
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = 'rgba(46,34,26,0.9)'; g.font = font(0.95 * ppu); g.fillText('これから', mx, Z(RG.rOut + 1.55));
+    g.fillStyle = '#c2432c'; g.font = font(0.85 * ppu); g.fillText('いま', mx - 2.6 * ppu, Z(RG.rNow + 0.85));
+    paper(deco.rc); }
+  { const { c, g, ppu } = deco.hc, m = c.width / 2;                              // 中心の札: 中心ほど過去
     g.fillStyle = '#f4eddb'; g.fillRect(0, 0, c.width, c.height);
-    g.strokeStyle = rt.r.color; g.lineWidth = 0.7 * ppu; g.beginPath(); g.arc(cx, cy, (wOut - 0.35) * ppu, 0, Math.PI * 2); g.stroke();
-    g.strokeStyle = 'rgba(58,44,34,0.5)'; g.lineWidth = 0.07 * ppu; g.setLineDash([0.45 * ppu, 0.35 * ppu]); g.beginPath(); g.moveTo(1.2 * ppu, cy); g.lineTo(c.width, cy); g.stroke(); g.setLineDash([]);
-    const fs = 0.046 * DK.R1, tx = (wOut - DK.R1 * 0.86) * ppu, dz = DK.R1 * 0.86 * Math.tan(hw) * 0.5;
-    g.fillStyle = 'rgba(46,34,26,0.92)'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(fs * ppu);
-    g.fillText(half + '前', tx, cy - dz * ppu); g.fillText(half + '後', tx, cy + dz * ppu);
-    paper(deco.wc); }
-  { const { c, g, ppu } = deco.hc, m = c.width / 2;                      // 中心の札: 1周が何時間か
-    g.clearRect(0, 0, c.width, c.height); g.fillStyle = '#f4eddb'; g.fillRect(0, 0, c.width, c.height);
-    g.strokeStyle = rt.r.color; g.lineWidth = 0.32 * ppu; g.beginPath(); g.arc(m, m, (hubR - 0.3) * ppu, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = 'rgba(46,34,26,0.92)'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = font(hubR * 0.3 * ppu, 600); g.fillText('1周', m, m - hubR * 0.47 * ppu);
-    g.font = font(hubR * 0.42 * ppu); g.fillText(T / 60 + '時間', m, m + hubR * 0.42 * ppu);
+    g.strokeStyle = rt.r.color; g.lineWidth = 0.22 * ppu; g.beginPath(); g.arc(m, m, (hubR - 0.22) * ppu, 0, Math.PI * 2); g.stroke();
+    g.fillStyle = 'rgba(46,34,26,0.9)'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = font(hubR * 0.52 * ppu); g.fillText('過去', m, m);
     paper(deco.hc); }
 }
+function updateLabels() {                                // 10分ごとの時刻の札。中心に近づくほど切れ目が狭くなるので、札も小さくする
+  if (!deco) return;
+  const upm = RG.upm(), fh = Math.min(1.1, 6.2 * upm), lw = fh * 3.1, lh = fh * 1.3, sinH = Math.sin(deco.hw), want = new Map();
+  const tA = S.t - (RG.rNow - RG.rIn - 0.6) / upm * 60, tB = S.t + (RG.rOut - RG.rNow + 0.3) / upm * 60;
+  for (let t = Math.ceil(tA / 600) * 600; t <= tB && want.size < LABELS; t += 600) want.set(t, 1);
+  const free = deco.labels.filter((q) => !want.has(q.t));
+  for (const q of deco.labels) if (want.has(q.t)) want.delete(q.t);
+  for (const t of want.keys()) {
+    const q = free.pop(); if (!q) break; q.t = t;
+    const { c, g } = q, hour = t % 3600 === 0;
+    g.fillStyle = labelBg; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = hour ? 'rgba(46,34,26,0.96)' : 'rgba(58,44,34,0.74)'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `${hour ? 700 : 600} ${c.height * 0.74}px Georgia, "Times New Roman", serif`; g.fillText(hm(t), c.width / 2, c.height * 0.54);
+    q.tex.needsUpdate = true;
+  }
+  for (const q of free) { q.m.visible = false; q.t = null; }
+  for (const q of deco.labels) if (q.t != null) {
+    const r = RG.r(q.t), k = Math.min(1, 2 * r * sinH / (lw + 0.5));
+    q.m.visible = true; q.m.position.z = r; q.m.scale.set(lw * k, lh * k, 1);
+  }
+}
 const HOW = $('how').textContent;
-function applyShape() {                                  // 帯か円盤かに合わせて、赤い糸（針）・ピント・ぼかしを切り替える
-  const d = S.disk && !S.all;
-  diskG.visible = !!d; diskG.position.set(0, 0, DK.zc);
-  if (d) { diskDeco(); nowThread.scale.x = (DK.R1 - DK.R0 + 3) / (SPAN + 5); nowThread.position.set((DK.R0 + DK.R1) / 2 + 0.2, 0.075, DK.zc); }
-  else { nowThread.scale.x = 1; nowThread.position.set(0, 0.075, NOW_Z); }
-  FOCUS[0] = d ? DK.R1 * 0.5 : 0; FOCUS[2] = d ? DK.zc + 2.5 * K : 3.5 * K;
-  if (POST) POST.o.farGain = S.all ? 0.2 : d ? DK.far : 1.25;
-  document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.disk));
-  $('how').textContent = d ? `時刻表の紙を円盤にしました。1周が${S.disk / 60}時間で、赤い糸が「いま」です。円盤が回り、手前の半周がこれから、奥の半周が走り終えた時間です。糸の上の列車が、いま走っている列車です。` : HOW;
+function applyShape() {                                  // 帯か輪かに合わせて、「いま」の糸・ピント・ぼかし・説明を切り替える
+  const d = S.ring && !S.all;
+  ringG.visible = !!d; ringG.position.set(0, 0, RG.zc);
+  if (d) ringDeco();
+  if (!S.all) nowThread.visible = !d;
+  FOCUS[2] = d ? RG.zc + RG.rNow * 0.8 : 3.5 * K;
+  if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : 1.25;
+  document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.ring));
+  $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ${S.ring / 60}時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。糸の上の列車が、いま走っている列車です。` : HOW;
 }
 
 // ---- 列車: 一枚の厚紙を筒に折った箱。側面に窓と路線色の帯、屋根に進行方向の矢 -----------------------------
@@ -256,7 +288,7 @@ function updateTrains(jump) {
   frameN++; running = [];
   const shrink = 1 - 0.3 * ALL.m;                      // 地図では路線が込み合うので、列車を少し小さくする
   if (S.all) RT.forEach((rt, i) => runTrains(rt, jump, (km) => ALL.place(rt, i, km), ALL.k(rt) * shrink));   // 全路線: 並べた糸、または地図の上
-  else if (S.disk) { const rt = RT[S.route]; runTrains(rt, jump, (km) => ({ x: DK.r(rt.x(km)), z: DK.zc, dx: 1, dz: 0 }), DK.k); }   // 円盤: 針の上を走る
+  else if (S.ring) { const rt = RT[S.route]; runTrains(rt, jump, (km) => RG.at(rt.x(km), RG.rNow), RG.k); }   // 輪: 「いま」の糸の輪の上を回る
   else { const rt = RT[S.route]; runTrains(rt, jump, (km) => ({ x: rt.x(km), z: NOW_Z, dx: 1, dz: 0 }), 1); }
 }
 function runTrains(rt, jump, place, k) {   // place(km) は、その位置の座標と線路の向き（単位ベクトル）を返す
@@ -266,19 +298,19 @@ function runTrains(rt, jump, place, k) {   // place(km) は、その位置の座
     let s = rt.slotOf.get(tr);
     if (!s) {   // 始発: 紙から起き上がる（時刻を飛ばしたときは、立った状態から）
       s = takeSlot(rt); s.trip = tr; s.closing = false; rt.slotOf.set(tr, s); s.h.group.visible = true;
-      if (jump) s.h.reset(1); else { s.h.reset(0); trainFold(s.h, true, place(tr.km[0]).x); }
+      if (jump) s.h.reset(1); else { s.h.reset(0); const P0 = place(tr.km[0]); trainFold(s.h, true, P0.sx ?? P0.x); }
     }
     let i = 0; while (i < tr.arr.length - 1 && tr.arr[i + 1] <= t) i++;
     let km = tr.km[i], stopped = true, next = i;
     if (t > tr.dep[i] && i < tr.arr.length - 1) { km += (tr.km[i + 1] - km) * (t - tr.dep[i]) / (tr.arr[i + 1] - tr.dep[i]); stopped = false; next = i + 1; }
     const g = s.h.group, P = place(km), side = (tr.dir === 0 ? -TRACK : TRACK) * rt.scale * k;   // 上りと下りを、線路の向きに直角にずらす
     g.position.x = P.x - P.dz * side; g.position.z = P.z + P.dx * side; g.rotation.y = Math.atan2(-P.dz, P.dx) + (tr.right ? 0 : Math.PI); g.scale.setScalar(k);
-    s.seen = frameN; running.push({ s, tr, stopped, next, rt });
+    s.sx = P.sx ?? g.position.x; s.seen = frameN; running.push({ s, tr, stopped, next, rt });
   }
   for (const s of rt.slots) {
     if (s.trip && s.seen !== frameN) {   // 終点: 紙にたたまれる
       rt.slotOf.delete(s.trip); s.trip = null;
-      if (jump) { s.h.reset(0); s.h.group.visible = false; } else { trainFold(s.h, false, s.h.group.position.x); s.closing = true; }
+      if (jump) { s.h.reset(0); s.h.group.visible = false; } else { trainFold(s.h, false, s.sx ?? s.h.group.position.x); s.closing = true; }
     }
     if (s.closing && s.h.p < 0.03) { s.closing = false; s.h.group.visible = false; }
   }
@@ -462,12 +494,12 @@ function setAll() {
 const refresh = () => (S.all ? setAll() : setRoute());
 // 選んでいる路線をURLに反映する（#all, #shinjuku など）。URLを開いたとき・書き換えたときは、その路線を表示する
 const SLUGS = ['asakusa', 'mita', 'shinjuku', 'oedo', 'nippori-toneri', 'sakura-tram'];
-const slugNow = () => (S.all ? (S.map ? 'map' : 'all') : SLUGS[S.route] + (S.disk ? `-${S.disk / 60}h` : ''));   // 円盤は #shinjuku-2h のように
+const slugNow = () => (S.all ? (S.map ? 'map' : 'all') : SLUGS[S.route] + (S.ring ? `-${S.ring / 60}h` : ''));   // 輪は #shinjuku-2h のように
 function readHash() {
   const h = location.hash.slice(1); if (h === slugNow()) return false;
   if (h === 'all' || h === 'map') { S.all = true; S.map = h === 'map'; return true; }
   const m = /^(.*?)(?:-([23])h)?$/.exec(h), i = SLUGS.indexOf(m[1]); if (i < 0) return false;
-  S.all = false; S.route = i; S.disk = m[2] ? m[2] * 60 : 0; return true;
+  S.all = false; S.route = i; S.ring = m[2] ? m[2] * 60 : 0; return true;
 }
 function writeHash() {
   if (location.hash.slice(1) !== slugNow()) history.replaceState(null, '', '#' + slugNow());
@@ -496,7 +528,7 @@ function noticeCard(rt, kind) {
   const h = H.popup([[-w / 2, 0], [w / 2, 0], [w / 2, hh], [-w / 2, hh]], paint, { x: 0, z: 0, yaw: 0, res: 2.4, effects: 1, order: 0 });
   h.group.visible = false; return (rt[key] = h);
 }
-const noteAt = (rt, i) => (S.all ? ALL.place(rt, i, rt.r.stops[rt.r.stops.length - 1][1] / 2) : S.disk ? { x: (DK.R0 + DK.R1) / 2, z: DK.zc + 3 } : { x: 0, z: NOW_Z });
+const noteAt = (rt, i) => (S.all ? ALL.place(rt, i, rt.r.stops[rt.r.stops.length - 1][1] / 2) : S.ring ? { x: 0, z: RG.zc + 0.5 } : { x: 0, z: NOW_Z });
 function updateNotices() {
   const count = new Map(); for (const q of running) count.set(q.rt, (count.get(q.rt) || 0) + 1);
   RT.forEach((rt, i) => {
@@ -541,7 +573,6 @@ const toyRun = (notes, step = 0.075, vel = 0.11) => notes.forEach((m, i) => toyN
 const PENTA = [0, 2, 4, 7, 9];                           // ハ長調の五音音階（音楽と同じ調）
 function trainFold(h, open, x) {                        // 列車の起き上がり・たたみ。音は間をあけて、位置に応じた高さで
   h.onStart = null; h.set(open ? 1 : 0, 0);
-  if (S.disk && !S.all) x = X0 + (x - DK.R0) / DK.sr;
   const now = performance.now(), gap = S.all ? 700 : 300;
   if (now - lastToy < gap) return;
   lastToy = now;
@@ -592,8 +623,8 @@ function setRoute() {
   }));
   for (const t of tiles) t.key = null;        // 紙を刷り直す
   deselect(); parkAll(); jumpNext = true;
-  if (shown === S.route && shapeWas !== S.disk) rt.boards.forEach((h, j) => { h.reset(0); H.fold(h, true, 0.15 + j * 0.02); });   // 帯⇄円盤: 駅名標を立て直す
-  shapeWas = S.disk; showRoute(S.route, simTime);
+  if (shown === S.route && shapeWas !== S.ring) rt.boards.forEach((h, j) => { h.reset(0); H.fold(h, true, 0.15 + j * 0.02); });   // 帯⇄輪: 駅名標を立て直す
+  shapeWas = S.ring; showRoute(S.route, simTime);
 }
 H.onStep((time, dt) => {
   simTime = time;
@@ -601,6 +632,7 @@ H.onStep((time, dt) => {
   if (pending && time >= pending.at) { const fn = pending.fn; pending = null; fn(); }
   updateTiles();
   if (switching) running = []; else { updateTrains(jumpNext); jumpNext = false; }
+  if (S.ring && !S.all) updateLabels();
   morphStep(dt); updateNotices(); followStep(time, dt);
   for (let i = hiding.length - 1; i >= 0; i--) if (time >= hiding[i].at) { if (!(shown >= 0 && hiding[i].hs === RT[shown].boards) && !(sel && sel.signs === hiding[i].hs) && !(hiding[i].note && hiding[i].note.noteKind === hiding[i].kind)) hiding[i].hs.forEach((h) => { h.group.visible = false; }); hiding.splice(i, 1); }
   const txt = hm(S.t);
@@ -630,7 +662,7 @@ DATA.forEach((r, i) => {
 });
 // 「全路線」は、並べ方の2つのボタンそのものが入口。押すと全路線の画面になり、その並べ方で表示する
 $('layout').onclick = (e) => { const m = e.target.dataset.m; if (!m) return; if (S.all) setLayout(m === 'map'); else { S.all = true; S.map = m === 'map'; setAll(); } };
-$('shape').onclick = (e) => { const d = e.target.dataset.d; if (d == null || (!S.all && +d === S.disk)) return; S.disk = +d; S.all = false; setRoute(); };   // 紙の形: 帯／円盤
+$('shape').onclick = (e) => { const d = e.target.dataset.d; if (d == null || (!S.all && +d === S.ring)) return; S.ring = +d; S.all = false; setRoute(); };   // 紙の形: 帯／輪
 $('days').onclick = (e) => { const d = e.target.dataset.d; if (d && (S.all || !(d === 'hd' && S.day === 'sa' && !RT[S.route].r.sa))) { S.day = d; refresh(); } };
 $('play').onclick = () => { S.playing = !S.playing; $('play').textContent = S.playing ? '一時停止' : '再生'; };
 if (!S.playing) $('play').textContent = '再生';
@@ -673,7 +705,7 @@ canvas.addEventListener('pointerup', (e) => {            // 列車をクリッ�
   if (!press || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6) { press = null; return; }
   press = null; const q = trainAt(e.clientX, e.clientY, 30);
   if (q && S.all) { S.all = false; S.route = RT.indexOf(q.rt); setRoute(); }   // 全路線の画面では、列車をクリックするとその路線の時刻表が開く
-  else if (q && !S.disk) select(q); else deselect();   // 円盤では、列車を選んで追いかける表示はまだ無い
+  else if (q && !S.ring) select(q); else deselect();   // 輪では、列車を選んで追いかける表示はまだ無い
 });
 
 // ---- 列車を選ぶ: その列車を中央に据えて追いかける見下ろし視点と、列車からの目線を同時に見せる -----------------
@@ -756,9 +788,8 @@ function camStep(time, dt, ctx) {
 function followStep(time) {
   if (sel && sel.slot.trip !== sel.tr) deselect();      // 終点に着いて紙にたたまれたら、全体表示へ戻る
   const rt = RT[S.route], f = cur.dist / DIST;
-  if (rt.boards && S.disk && !S.all) {                  // 円盤: 針のすぐ奥に、小さくして数列に振り分けて立てる
-    const rows = Math.min(4, Math.max(1, Math.ceil(rt.boardW * DK.bs * 1.08 / (rt.minGap * DK.sr))));
-    rt.boards.forEach((h, i) => { const g = h.group; g.position.x = DK.r(rt.x(rt.r.stops[i][1])); g.position.z = DK.zc - 1.5 * DK.bs - (i % rows) * 1.85 * DK.bs; g.scale.setScalar(DK.bs); });
+  if (rt.boards && S.ring && !S.all) {                  // 輪: 紙の外周に、駅の角度の位置へ立てる
+    rt.boards.forEach((h, i) => { const g = h.group, P = RG.at(rt.x(rt.r.stops[i][1]), RG.rB); g.position.x = P.x; g.position.z = P.z; g.scale.setScalar(1); });
   } else if (rt.boards) rt.boards.forEach((h, i) => { const g = h.group; g.position.x = rt.x(rt.r.stops[i][1]); g.position.z = BOARD_Z * f - rt.boardOff[i]; g.scale.setScalar(1); });   // 寄っても駅名標が画面の手前の端に来るように
   if (sel) { const g = sel.slot.h.group; pennant.position.set(g.position.x, 0.66 * sel.rt.scale + 0.3 + Math.sin(time * 2.2) * 0.04, g.position.z); }
 }
@@ -799,13 +830,13 @@ H.setCameraController((time, dt, ctx) => {   // 最初の1コマだけ: 後処�
   H.target.z -= zg;
   tz0 = H.target.z;
   { const far = (zAt(ndc(topB + 14)) ?? zg - 40) - zg, near = (zAt(ndc(botT - 8)) ?? zg + 20) - zg, edge = H.groundAt(1, ndc(topB + 0.42 * (botT - topB)));
-    const R = Math.min((near - far) / 2, (edge ? Math.abs(edge.x) : 40) * 0.9 - 0.5);                       // 上下の札のあいだ・画面の横幅に収まる半径
-    DK.fit(Math.min(32, R / 1.11), near - R); }
+    const rB = Math.min(32, (near - far - 0.8 - 6) / 2, (edge ? Math.abs(edge.x) : 40) * 0.9 - 1.2);   // 奥は駅名標の高さぶん、手前は下の札までをあける
+    RG.fit(rB, near - 0.8 - rB); }
   BOARD_Z = Math.max(5, (zb ?? 18 * K) - zg); FUT_MIN = (zn ?? 30 * K) - zg + 8; PAST_MIN = Math.min(90, zf == null ? 90 : zg - zf + 8);
 }
 readHash();
 goNow();
 $('msg').remove();
 // 確認用: 時刻・路線・曜日を指定して、世界を所定の状態にする
-window.__diagram = { S, RT, DK, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
+window.__diagram = { S, RT, RG, set(o) { Object.assign(S, o); refresh(); }, running: () => running.length,
   SND, pick(i) { select(running[i]); }, swap() { $('inset').click(); }, unpick() { deselect(); } };
