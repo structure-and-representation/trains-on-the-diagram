@@ -82,7 +82,6 @@
 </div>
 <div class="sheet" id="bottom">
   <div id="clock">--:--</div>
-  <button id="play">一時停止</button>
   <label>速さ <select id="speed">
     <option value="1">実時間</option><option value="30">30倍</option><option value="60" selected>60倍</option><option value="180">180倍</option><option value="600">600倍</option>
   </select></label>
@@ -92,6 +91,7 @@
     <div id="seekscale" aria-hidden="true"></div>
     <input id="seek" type="range" step="30" aria-label="時刻">
   </div>
+  <button id="play">一時停止</button>
   <button id="now">いまの時刻へ</button>
   <span class="tabs" role="group" aria-label="音"><button id="sfx" aria-pressed="true">効果音</button></span>
   <span id="count">走行中 <b>–</b> 本</span>
