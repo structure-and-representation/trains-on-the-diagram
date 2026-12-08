@@ -33,12 +33,13 @@ const aspect = innerWidth / innerHeight, FOV = 26;
 const DIST = Math.min(180, Math.max(84, (SPAN + 22) / (2 * Math.tan(FOV * Math.PI / 360) * Math.max(1, aspect))));   // 路線の全長が画面に入る距離（レンズは短辺基準）
 const K = DIST / 66;
 
+const BAND_FAR = 0.55;                    // 帯の奥（走り終えた時間）のぼけの強さ
 const FOCUS = [0, 0.6, 3.5 * K];           // レンズのピントを合わせる点（輪のときは手前の「いま」の糸のあたりへ移す）
 const H = createHarness({
   ground: '#dfddd3', autoOpen: false,
   view: { pitch: 40, dist: DIST, fov: FOV, target: [0, 0.5, 1.6 * K] }, focus: FOCUS,
   light: { shadowExtent: 52 * K, distance: 100 * K, leak: '#a0602c' },
-  lens: { focusBand: 0.36, ramp: 0.55, maxBlur: 22, nearGain: 0.15, farGain: 1.25,   // 糸から手前はくっきり。奥（過去）は糸を離れるほど少しずつぼけ、やがて読めなくなる
+  lens: { focusBand: 0.36, ramp: 0.55, maxBlur: 22, nearGain: 0.15, farGain: BAND_FAR,   // 糸から手前はくっきり。奥（過去）は糸を離れるほど少しずつぼけるが、線は追える程度にとどめる
     haze: '#ddd3bd', hazeStart: 40 * K, hazeEnd: 110 * K, hazeAmount: 0.3, greenDesat: 0.1, vignette: 0.02 },
 });
 // 画面の形（横長・縦長）と上下の操作の札の大きさから、H.start() のあとで決める値
@@ -119,7 +120,7 @@ function printTile(tile, idx, past) {
     g.beginPath(); g.moveTo(X(X0 - 1.4), Y(t)); g.lineTo(X(X0 + SPAN + 1.4), Y(t)); g.stroke();
     if (ten) { g.fillStyle = 'rgba(58,44,34,0.78)'; g.textAlign = 'right'; g.fillText(hm(t), X(X0 - 2), Y(t)); g.textAlign = 'left'; g.fillText(hm(t), X(X0 + SPAN + 2), Y(t)); }
   }
-  g.strokeStyle = rt.ink; g.globalAlpha = past ? 0.3 : 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ: 走り終えた時間は薄く、これからは濃く（平面版・輪と同じ）
+  g.strokeStyle = rt.ink; g.globalAlpha = past ? 0.4 : 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ: 走り終えた時間は薄く、これからは濃く（平面版・輪と同じ）
   for (const tr of tripsNow()) {
     if (tr.t1 < t0 - 60 || tr.t0 > t1 + 60) continue;
     g.lineWidth = (tr.ex ? 0.3 : 0.15) * (past ? 0.85 : 1) * p; g.beginPath();
@@ -295,7 +296,7 @@ function applyShape() {                                  // 帯か輪かに合�
   if (d) ringDeco();
   if (!S.all) nowThread.visible = !d;
   FOCUS[2] = d ? RG.zc + RG.rNow * 0.8 : 3.5 * K;
-  if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : 1.25;
+  if (POST) POST.o.farGain = S.all ? 0.2 : d ? RG.far : BAND_FAR;
   document.querySelectorAll('#shape button').forEach((b) => b.setAttribute('aria-pressed', !S.all && +b.dataset.d === S.ring));
   $('how').textContent = d ? `時刻表の紙を輪にしました。駅を円周に並べ、時間を中心から外へ2時間ぶんとっています。赤い糸の輪が「いま」で、輪の外がこれから、内が走り終えた時間です。スジは、走り終えた時間を薄く、これからを濃く刷っています。糸の上の列車が、いま走っている列車です。` : HOW;
 }
