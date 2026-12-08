@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>走るダイヤグラム — 都営交通</title>
+<title>ダイヤの上を走る — 都営交通</title>
 <script defer src="./portfolio-analytics.js"></script>
 <style>
 /* 設計: 白地に細い線。時間は下へ、駅は横へ。現在時刻の線だけが強く、その上を列車が走る */
@@ -33,7 +33,7 @@ h1 small{font-weight:400;color:var(--sub);margin-left:.6em;font-size:12px}
 .seg button+button{border-left:1px solid var(--line)}
 </style>
 <header>
-  <h1>走るダイヤグラム<small>都営交通の時刻表（GTFS）より</small></h1>
+  <h1>ダイヤの上を走る<small>都営交通の時刻表（GTFS）より</small></h1>
   <div class="chips" id="routes" role="group" aria-label="路線"></div>
   <div class="seg" id="days" role="group" aria-label="ダイヤ">
     <button data-d="wd" aria-pressed="true">平日</button><button data-d="hd" aria-pressed="false">土休日</button>
