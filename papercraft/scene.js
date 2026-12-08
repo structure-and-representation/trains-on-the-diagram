@@ -81,16 +81,32 @@ let dayStart = 0, dayEnd = 86400;
 // ---- 時刻表の紙: 20分ごとの紙を必要な分だけ刷り、時間に合わせて手前へ送る ---------------------------------
 const zOf = (t) => NOW_Z + (t - S.t) / 60;   // これからの時刻ほど手前
 const strip = new THREE.Group(); strip.position.y = 0.03; H.scene.add(strip);
-const tiles = Array.from({ length: POOL }, () => {
+function bandGeo() {                                     // 4頂点の四角形。奥の辺と手前の辺の位置と、紙のどこを貼るか（v）は毎コマ placeBand で決める
+  const geo = new THREE.BufferGeometry(), x0 = -TILE_W / 2, x1 = TILE_W / 2;
+  geo.setAttribute('position', new THREE.Float32BufferAttribute([x0, 0, 0, x1, 0, 0, x0, 0, 1, x1, 0, 1], 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 1, 1, 0, 0, 1, 0], 2)); geo.setIndex([0, 2, 1, 1, 2, 3]);
+  return geo;
+}
+function placeBand(tile, ta, tb) {                       // tile.idx の紙のうち、時刻 ta〜tb の部分だけを、その時刻の位置に貼る
+  const t0 = tile.idx * TILE_MIN * 60, V = (t) => 1 - (t - t0) / (TILE_MIN * 60), P = tile.bg.attributes.position, U = tile.bg.attributes.uv;
+  for (const [i, t] of [[0, ta], [1, ta], [2, tb], [3, tb]]) { P.setZ(i, zOf(t)); U.setY(i, V(t)); }
+  P.needsUpdate = true; U.needsUpdate = true;
+  if (tile.m.geometry !== tile.bg) { tile.m.geometry = tile.bg; tile.m.frustumCulled = false; }
+  tile.m.position.set(0, 0, 0); tile.m.rotation.set(0, 0, 0); tile.m.visible = true;
+}
+const newTile = () => {
   const c = document.createElement('canvas'); c.width = TILE_W * TILE_PPU; c.height = TILE_MIN * TILE_PPU;
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = H.renderer.capabilities.getMaxAnisotropy();
   const mat = paperMaterial({ map: tex, normalMap: H.paper.normalMap.clone(), normalScale: 0.9 });
   mat.normalMap.repeat.set(TILE_W / 5, TILE_MIN / 5); mat.normalMap.needsUpdate = true;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(TILE_W, TILE_MIN - 0.03), mat);
-  m.rotation.x = -Math.PI / 2; m.receiveShadow = true; m.visible = false; strip.add(m);
-  return { c, g: c.getContext('2d'), tex, m, pg: m.geometry, key: null, idx: 0 };
-});
-function printTile(tile, idx) {
+  const bg = bandGeo(), m = new THREE.Mesh(bg, mat);
+  m.receiveShadow = true; m.visible = false; m.frustumCulled = false; strip.add(m);
+  return { c, g: c.getContext('2d'), tex, m, bg, key: null, idx: 0 };
+};
+const tiles = Array.from({ length: POOL }, newTile);
+const cap = newTile();                                   // 「いま」の糸をまたぐ紙の、奥（走り終えた側）の部分。薄い線で刷った同じ紙を、もう1枚だけ用意しておく
+function printTile(tile, idx, past) {
   const rt = RT[S.route], { g, c } = tile, p = TILE_PPU, W = c.width, Hh = c.height, t0 = idx * TILE_MIN * 60, t1 = t0 + TILE_MIN * 60;
   const X = (x) => (x + TILE_W / 2) * p, Y = (t) => (t - t0) / 60 * p;       // 紙の奥（上）ほど前の時刻
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = SHEET; g.fillRect(0, 0, W, Hh);
@@ -103,10 +119,10 @@ function printTile(tile, idx) {
     g.beginPath(); g.moveTo(X(X0 - 1.4), Y(t)); g.lineTo(X(X0 + SPAN + 1.4), Y(t)); g.stroke();
     if (ten) { g.fillStyle = 'rgba(58,44,34,0.78)'; g.textAlign = 'right'; g.fillText(hm(t), X(X0 - 2), Y(t)); g.textAlign = 'left'; g.fillText(hm(t), X(X0 + SPAN + 2), Y(t)); }
   }
-  g.strokeStyle = rt.ink; g.globalAlpha = 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ
+  g.strokeStyle = rt.ink; g.globalAlpha = past ? 0.3 : 0.9; g.lineJoin = 'round'; g.lineCap = 'round';   // スジ: 走り終えた時間は薄く、これからは濃く（平面版・輪と同じ）
   for (const tr of tripsNow()) {
     if (tr.t1 < t0 - 60 || tr.t0 > t1 + 60) continue;
-    g.lineWidth = (tr.ex ? 0.3 : 0.15) * p; g.beginPath();
+    g.lineWidth = (tr.ex ? 0.3 : 0.15) * (past ? 0.85 : 1) * p; g.beginPath();
     for (let i = 0; i < tr.km.length; i++) {
       const x = X(rt.x(tr.km[i]));
       if (i === 0) g.moveTo(x, Y(tr.arr[i])); else g.lineTo(x, Y(tr.arr[i]));
@@ -172,7 +188,8 @@ function printRingTile(tile, idx) {
   g.globalCompositeOperation = 'multiply'; g.fillStyle = tile.pat || (tile.pat = g.createPattern(H.paper.sheet, 'repeat')); g.fillRect(0, 0, W, Hh);
   tile.tex.needsUpdate = true;
 }
-function updateRing() {                                  // 輪: 20分ごとの紙を輪の帯にして、外（これから）から中心（過去）へ送る
+function updateRing() {
+  cap.m.visible = false;                                  // 輪: 20分ごとの紙を輪の帯にして、外（これから）から中心（過去）へ送る
   const upm = RG.upm(), len = TILE_MIN * 60, tA = S.t - (RG.rNow - RG.rIn) / upm * 60, tB = S.t + (RG.rOut - RG.rNow) / upm * 60, want = new Map();
   for (let i = Math.floor(tB / len); i >= Math.floor(tA / len) && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|r${S.ring}|${i}`, i);
   const free = tiles.filter((t) => !want.has(t.key));
@@ -197,13 +214,19 @@ function updateRing() {                                  // 輪: 20分ごとの�
 function updateTiles() {
   if (S.all) return;
   if (S.ring) return updateRing();
-  const lo = Math.floor((S.t - PAST_MIN * 60) / (TILE_MIN * 60)), hi = Math.floor((S.t + FUT_MIN * 60) / (TILE_MIN * 60)), want = new Map();
-  for (let i = hi; i >= lo && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|${i}`, i);   // 手前（これから）を優先して刷る
+  const len = TILE_MIN * 60, lo = Math.floor((S.t - PAST_MIN * 60) / len), hi = Math.floor((S.t + FUT_MIN * 60) / len), cur = Math.floor(S.t / len), want = new Map();
+  const pastOf = (i) => (i + 1) * len <= S.t;            // 紙全体が走り終えた時間か。糸をまたぐ紙は「これから」の側で刷る
+  for (let i = hi; i >= lo && want.size < POOL; i--) want.set(`${S.route}|${dayKey()}|${i}|${pastOf(i) ? 'p' : 'f'}`, i);   // 手前（これから）を優先して刷る
   const free = tiles.filter((t) => !want.has(t.key));
   for (const t of tiles) if (want.has(t.key)) want.delete(t.key);
-  for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx); }
+  for (const [key, idx] of want) { const t = free.pop(); if (!t) break; t.key = key; t.idx = idx; printTile(t, idx, pastOf(idx)); }
   for (const t of free) { t.m.visible = false; t.key = null; }
-  for (const t of tiles) if (t.key) { if (t.m.geometry !== t.pg) { t.m.geometry = t.pg; t.m.frustumCulled = true; t.m.rotation.set(-Math.PI / 2, 0, 0); } t.m.visible = true; t.m.position.set(0, 0, zOf((t.idx + 0.5) * TILE_MIN * 60)); }
+  const e = 0.9;                                         // 20分ごとの紙の継ぎ目に残す、わずかなすき間（秒）
+  for (const t of tiles) if (t.key) { const t0 = t.idx * len; placeBand(t, t.idx === cur ? Math.max(t0 + e, S.t) : t0 + e, t0 + len - e); }
+  const cKey = `${S.route}|${dayKey()}|${cur}|p`;         // 糸をまたぐ紙の、糸より奥の部分は、薄い線で刷ったもう1枚を貼る
+  if (cur < lo || S.t - cur * len <= e) { cap.m.visible = false; return; }
+  if (cap.key !== cKey) { cap.key = cKey; cap.idx = cur; printTile(cap, cur, true); }
+  placeBand(cap, cur * len + e, S.t);
 }
 
 // ---- 「いま」の赤い糸 -------------------------------------------------------------------------------------------
