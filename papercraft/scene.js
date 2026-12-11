@@ -759,7 +759,8 @@ canvas.addEventListener('pointerup', (e) => {            // 列車をクリッ�
 // ---- 列車を選ぶ: その列車を中央に据えて追いかける見下ろし視点と、列車からの目線を同時に見せる -----------------
 // 主画面と小窓のどちらにどちらを映すかは、小窓をタップして入れ替える
 const ZOOM = 0.5, EYE_FOV = 58, RED = '#c2432c';
-let sel = null, mainEye = false, view0 = null, fov0 = FOV, near0 = 5, tz0 = 0;
+let sel = null, mainEye = true,   // 列車を選ぶと、まず列車からの目線を画面全体に出す（小窓が追いかける見下ろし）
+     view0 = null, fov0 = FOV, near0 = 5, tz0 = 0;
 const cur = { x: 0, dist: DIST };                       // 追いかける見下ろし視点の、いまの中心と距離
 const insetCam = new THREE.PerspectiveCamera(EYE_FOV, 1.6, 0.2, 600), _sz = new THREE.Vector2(), _col = new THREE.Color();
 const pennant = (() => {                                // 選んだ列車の上に立つ、赤い紙の目印
@@ -808,7 +809,7 @@ function deselect(keep) {
   if (!sel) return;
   const signs = sel.signs; signs.forEach((h) => h.set(0, 0)); hiding.push({ at: simTime + 1.4, hs: signs });
   sel = null; pennant.visible = false; $('inset').hidden = true;
-  if (!keep) mainEye = false;
+  if (!keep) mainEye = true;
 }
 const eyePose = (cam) => {                              // 先頭車の屋根の少し上から、進む向きを見る
   const g = sel.slot.h.group, s = sel.rt.scale, sg = sel.tr.right ? 1 : -1;
